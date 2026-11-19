@@ -239,7 +239,8 @@ app.post('/api/auth/register',requireSameOrigin,otpRateLimit,asyncRoute(async(re
   finally{client?.release()}
 }));
 app.post('/api/auth/verify-email',requireSameOrigin,otpRateLimit,asyncRoute(async(req,res)=>{
-  const email=clean(req.body.email||'').toLowerCase(),otp=clean(req.body.otp||'');
+  const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+  const email=typeof body.email==='string'?body.email.trim().toLowerCase():'',otp=typeof body.otp==='string'?body.otp.trim():'';
   if(!emailOk(email)||!/^\d{6}$/.test(otp))return res.status(400).json({error:'Enter the six-digit code sent to your email.'});
   let client;try{
     client=await pool.connect();await client.query('begin');
@@ -255,7 +256,8 @@ app.post('/api/auth/verify-email',requireSameOrigin,otpRateLimit,asyncRoute(asyn
   }catch(error){if(client)await client.query('rollback').catch(()=>{});throw error}finally{client?.release()}
 }));
 app.post('/api/auth/resend-otp',requireSameOrigin,otpRateLimit,asyncRoute(async(req,res)=>{
-  const email=clean(req.body.email||'').toLowerCase();if(!emailOk(email))return res.status(202).json({message:'If this address has a pending verification, a new code will be sent.'});
+  const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+  const email=typeof body.email==='string'?body.email.trim().toLowerCase():'';if(!emailOk(email))return res.status(202).json({message:'If this address has a pending verification, a new code will be sent.'});
   let client,issuance;try{
     client=await pool.connect();await client.query('begin');
     const {rows}=await client.query('select id,email,email_verified from public.users where email=$1 for update',[email]);
