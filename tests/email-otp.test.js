@@ -77,7 +77,8 @@ if (!process.env.TEST_DATABASE_URL) {
       const beforeLogin = await request('/api/auth/login', { email, password: 'Correct horse battery 42!', captchaToken: 'test-token' });
       assert.equal(beforeLogin.status, 403, 'unverified accounts cannot log in');
 
-      const bad = await request('/api/auth/verify-email', { email, otp: '999999' });
+      const wrongOtp = otp === '999999' ? '999998' : '999999';
+      const bad = await request('/api/auth/verify-email', { email, otp: wrongOtp });
       assert.equal(bad.status, 400, 'incorrect code is rejected');
       const resendTooSoon = await request('/api/auth/resend-otp', { email });
       assert.equal(resendTooSoon.status, 202, 'resend response is generic');
@@ -103,9 +104,11 @@ if (!process.env.TEST_DATABASE_URL) {
       await pool.query('update public.users set email_otp_expires_at=now()-interval \'1 second\' where email=$1', [email]);
       assert.equal((await request('/api/auth/verify-email', { email, otp: latestCode() })).status, 400, 'expired code is rejected');
 
+      const validOtp = latestCode();
+      const wrongOtp = validOtp === '999999' ? '999998' : '999999';
       await pool.query('update public.users set email_otp_expires_at=now()+interval \'10 minutes\',email_otp_attempts=0 where email=$1', [email]);
       for (let attempt = 0; attempt < 5; attempt++) {
-        const result = await request('/api/auth/verify-email', { email, otp: '999999' });
+        const result = await request('/api/auth/verify-email', { email, otp: wrongOtp });
         assert.equal(result.status, 400);
       }
       const account = await pool.query('select email_verified,email_otp_hash,email_otp_attempts from public.users where email=$1', [email]);
