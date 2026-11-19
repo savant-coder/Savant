@@ -13,6 +13,7 @@ import { renderFields, bindForm, formError, showErrors } from '../core/forms.js'
 import { mountCaptcha } from '../core/captcha.js';
 import { toast, busy } from '../core/ui.js';
 import { state } from '../core/state.js';
+import { heroCanvas, revealWords, marquee, crosses } from '../core/motion.js';
 
 const V = window.Validation;
 let onAuthenticated = () => {};
@@ -29,28 +30,31 @@ function themeButton() {
 function shell(card) {
   return `<main class="auth">
     <section class="auth-hero">
-      <div class="brand"><span class="brand-mark">S</span>Savant</div>
+      <canvas id="hero-canvas" aria-hidden="true"></canvas>
+      <div class="row between"><div class="brand"><span class="brand-mark">S</span>Savant</div><span class="eyebrow"><span class="dot"></span>Student platform · 2026</span></div>
       <div>
-        <h1>Your college years.<br><em>Your earning years.</em></h1>
-        <p class="lead">Find paid gigs, sell what you don't need, teach what you know and track every rupee, all in one student workspace.</p>
-        <div class="hero-features">
-          <div class="hero-feature">${icon('briefcase')}<div><b>Gig Exchange</b>Freelance projects from peers</div></div>
-          <div class="hero-feature">${icon('radar')}<div><b>Opportunity Radar</b>Moderated internships</div></div>
-          <div class="hero-feature">${icon('wallet')}<div><b>Money Matters</b>Budgets & spending insights</div></div>
-          <div class="hero-feature">${icon('shield')}<div><b>Secure by design</b>Email-verified accounts</div></div>
-        </div>
+        ${crosses(4)}
+        <h1 data-reveal>Your college years. <em>Your earning years.</em></h1>
+        <p class="lead" style="max-width:460px;margin-top:22px">Find paid gigs, sell what you don't need, teach what you know and track every rupee, all in one student workspace.</p>
+        <p class="foot" style="margin-top:22px">${icon('lock', 'icon-sm')} bcrypt passwords · reCAPTCHA · email-verified accounts</p>
       </div>
-      <div class="foot">${icon('lock', 'icon-sm')}<span>Passwords hashed with bcrypt · reCAPTCHA protected · Email verification</span></div>
+      ${marquee(['Gigs', 'Bazaar', 'Tutors', 'Internships', 'Hackathons', 'Startups', 'Commons', 'Money'])}
     </section>
     <section class="auth-panel">${themeButton()}<div class="auth-card view-enter">${card}</div></section>
   </main>`;
 }
 
+let stopCanvas = () => {};
+
 /** Entry point: render one of the auth views. */
 export function renderAuth(view = 'login', data = {}) {
   clearTimers();
+  stopCanvas();
   const views = { login, register, verify, forgot, reset };
   (views[view] || login)(data);
+  const canvas = document.getElementById('hero-canvas');
+  if (canvas) stopCanvas = heroCanvas(canvas);
+  revealWords(document.querySelector('.auth-hero'));
   window.scrollTo(0, 0);
 }
 
