@@ -4,6 +4,8 @@
  */
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const crypto = require('node:crypto');
+const { OAuth2Client } = require('google-auth-library');
 const { forms, validateForm } = require('../../shared/validation');
 const { pool } = require('../db');
 const mailer = require('../mailer');
@@ -11,6 +13,33 @@ const config = require('../config');
 const { HttpError, asyncRoute, assertValid, requireSameOrigin, publicUser, USER_COLUMNS } = require('../middleware');
 
 const router = express.Router();
+
+
+router.get('/account/google', asyncRoute(async (req, res) => {
+  const { rows } = await pool.query('select google_sub from public.users where id=$1', [req.user.id]);
+  res.json({ linked: Boolean(rows[0]?.google_sub) });
+}));
+
+router.post('/account/google/start', asyncRoute(async (req, res) => {
+  const password = String(req.body.password || '');
+  if (!password || password.length > 200) throw new HttpError(400, 'Enter your Savant password to continue.');
+  const { rows } = await pool.query('select password_hash,google_sub from public.users where id=$1', [req.user.id]);
+  if (!rows[0] || !await bcrypt.compare(password, rows[0].password_hash)) {
+    throw new HttpError(401, 'Your Savant password is incorrect.');
+  }
+  if (rows[0].google_sub) throw new HttpError(409, 'A Google account is already linked.');
+  if (!config.google.clientId || !config.google.clientSecret || !config.google.redirectUri) throw new HttpError(503, 'Google sign-in is not configured on this server.');
+  const client = new OAuth2Client(config.google.clientId, config.google.clientSecret, config.google.redirectUri);
+  const state = crypto.randomBytes(32).toString('base64url');
+  const nonce = crypto.randomBytes(32).toString('base64url');
+  const { codeVerifier, codeChallenge } = await client.generateCodeVerifierAsync();
+  req.session.googleOAuth = { state, nonce, codeVerifier, intent: 'link', mode: 'link', userId: req.user.id, createdAt: Date.now() };
+  await new Promise((resolve, reject) => req.session.save(error => error ? reject(error) : resolve()));
+  res.json({ url: client.generateAuthUrl({
+    access_type: 'online', response_type: 'code', scope: ['openid', 'email', 'profile'],
+    state, nonce, code_challenge: codeChallenge, code_challenge_method: 'S256', prompt: 'select_account'
+  }) });
+}));
 
 router.get('/profile', asyncRoute(async (req, res) => res.json({ user: publicUser(req.user) })));
 
