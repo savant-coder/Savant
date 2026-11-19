@@ -42,6 +42,9 @@ function sameHash(a, b) {
  * Returns the response fragment for the browser.
  */
 async function issueCode({ email, name, purpose, payload = {} }) {
+  if (config.isProduction && mailer.mailMode() === 'console') {
+    throw new HttpError(503, 'Email delivery is not configured. Please try again later.');
+  }
   const code = newCode();
   await pool.query(
     `insert into public.email_codes(email,purpose,code_hash,payload,attempts,expires_at,last_sent_at)
@@ -54,7 +57,7 @@ async function issueCode({ email, name, purpose, payload = {} }) {
   try {
     delivery = await send(email, name, code);
   } catch (error) {
-    console.error('Email delivery failed:', error.message);
+    console.error('Email delivery failed:', error.code || 'provider error');
     throw new HttpError(502, 'We could not send the email right now. Check the address or try again in a minute.');
   }
   const response = { email, expiresInSeconds: config.codes.ttlMinutes * 60, resendInSeconds: config.codes.resendCooldownSeconds, delivery: delivery.mode };
@@ -150,7 +153,7 @@ router.post('/verify-email', authLimiter, asyncRoute(async (req, res) => {
 
   await startSession(req, user.id, false);
   await recordLogin(user.id, req, true);
-  mailer.sendWelcomeEmail(user).catch(error => console.error('Welcome email failed:', error.message));
+  mailer.sendWelcomeEmail(user).catch(error => console.error('Welcome email failed:', error.code || 'provider error'));
   res.status(201).json({ user: publicUser(user) });
 }));
 

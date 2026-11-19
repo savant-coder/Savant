@@ -26,7 +26,7 @@ To make any account an admin: `npm run make-admin -- someone@example.com`, or li
 ## Feature map (matches the evaluation criteria)
 
 ### Login and authentication
-- **Two-step sign-up with email verification.** Step 1 validates the details, checks reCAPTCHA and emails a 6-digit code. Step 2 checks the code; only then is the account created. Codes expire after 10 minutes, allow 5 attempts, can be resent after a 60-second cooldown, and are stored only as SHA-256 hashes.
+- **Two-step sign-up with email verification.** Step 1 validates the details, checks reCAPTCHA and emails a 6-digit code. Step 2 checks the code; only then is the account created. Codes expire after 10 minutes, allow 5 attempts, can be resent after a 60-second cooldown, and are stored only as keyed SHA-256 hashes.
 - **Google reCAPTCHA v2** on sign-up, login and forgot-password, verified server-side with Google.
 - **Passwords**: bcrypt (12 rounds), strength rules (length, upper, lower, number, symbol), a live strength meter, show/hide toggle and a Caps Lock warning.
 - **Brute-force protection**: 5 wrong passwords lock the account for 15 minutes (with an email alert), auth endpoints are rate-limited, and unknown emails take the same time to reject (no account enumeration).
@@ -63,10 +63,10 @@ Eight database-backed modules: Gigs, Bazaar items, Tutors, Opportunities, Compet
 
 Pick one in `.env`:
 
-1. **Gmail SMTP:** turn on 2-Step Verification on the Google account, create an App Password at <https://myaccount.google.com/apppasswords>, then set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER`, `SMTP_PASS` (the 16-character app password) and `MAIL_FROM`.
-2. **Brevo API:** use this when your host blocks SMTP ports (several free hosting tiers do). Verify your sender address in Brevo and set `BREVO_API_KEY` and `MAIL_FROM`.
+1. **Gmail SMTP:** turn on 2-Step Verification on the Google account, create an App Password at <https://myaccount.google.com/apppasswords>, then set `EMAIL_USER=savant8wd@gmail.com` and `EMAIL_APP_PASSWORD` (the 16-character App Password) in `.env`. `MAIL_FROM` defaults to the configured Gmail sender.
+2. **Brevo API:** use this when your host blocks SMTP ports (several free hosting tiers do). Verify your sender address in Brevo and set `BREVO_API_KEY` and `MAIL_FROM`. Gmail credentials take precedence when both Gmail variables are set.
 
-With neither configured, the server runs in **console mode**: codes are printed in the server log and, outside production, shown on the verification screen so the flow can still be demonstrated. In production with no email provider, sign-up returns a clear error instead.
+With neither provider configured, the server uses **development-only console mode**: it does not log email contents or OTPs, and the verification code is returned to the browser only outside production. In production with no email provider, email sending fails safely. At startup, SMTP connectivity is checked without printing credentials.
 
 ## Project structure
 
@@ -76,7 +76,7 @@ shared/validation.js      Validation rules shared by browser and server
 src/config.js             Environment configuration
 src/db.js                 PostgreSQL pool, transactions, migrations
 src/middleware.js         Security headers (CSP), CSRF guard, rate limiting, reCAPTCHA, auth, errors
-src/mailer.js             Verification, reset and alert emails (SMTP / Brevo / console)
+src/mailer.js             Verification, reset and alert emails (Gmail SMTP / generic SMTP / Brevo / development)
 src/routes/auth.js        Register + email code, login + lockout, password reset
 src/routes/account.js     Profile, budget, password change, security log, account deletion
 src/routes/resources.js   Generic CRUD for all eight modules
