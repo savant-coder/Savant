@@ -1,0 +1,284 @@
+/**
+ * End-to-end API tests for every feature. Requires TEST_DATABASE_URL pointing
+ * at a disposable database that already has supabase/schema.sql applied.
+ * CAPTCHA is bypassed only in this test process (NODE_ENV=test + CAPTCHA_TEST_BYPASS).
+ */
+require('dotenv').config();
+const { test, after, before } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+
+if (!process.env.TEST_DATABASE_URL) {
+  test('feature tests require TEST_DATABASE_URL', { skip: 'Set TEST_DATABASE_URL to a disposable database.' }, () => {});
+} else {
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+  process.env.NODE_ENV = 'test';
+  process.env.CAPTCHA_TEST_BYPASS = 'true';
+  process.env.SESSION_SECRET ||= 'onlystudents-integration-test-secret-32-characters-min';
+  const id = crypto.randomUUID().slice(0, 8);
+  const adminEmail = `admin-${id}@example.test`;
+  process.env.ADMIN_EMAILS = adminEmail;
+  delete process.env.SMTP_HOST;
+  delete process.env.BREVO_API_KEY;
+
+  const { app, pool } = require('../server');
+  const CAPTCHA = 'test-captcha-pass';
+  const PASSWORD = 'Str0ng!Passw0rd';
+  let server, base;
+  const created = [];
+
+  before(async () => {
+    server = app.listen(0, '127.0.0.1');
+    await new Promise(r => server.once('listening', r));
+    base = `http://127.0.0.1:${server.address().port}`;
+  });
+  after(async () => {
+    if (created.length) await pool.query('delete from public.users where email=any($1)', [created]);
+    await pool.query("delete from public.email_codes where email like $1", [`%${id}@example.test`]);
+    server.closeAllConnections?.();
+    await new Promise(r => server.close(r));
+    await pool.end();
+  });
+
+  /** Minimal cookie-keeping client. */
+  function client() {
+    let cookie = '';
+    return async function call(method, path, body) {
+      const res = await fetch(base + path, {
+        method,
+        headers: { 'content-type': 'application/json', origin: base, ...(cookie ? { cookie } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      const set = res.headers.get('set-cookie');
+      if (set) cookie = set.split(';')[0];
+      let data = {};
+      try { data = await res.json(); } catch { /* empty */ }
+      return { status: res.status, data };
+    };
+  }
+
+  async function signUp(call, email, name = 'Test Student') {
+    created.push(email);
+    const reg = await call('POST', '/api/auth/register', {
+      name, email, college: 'Test College', course: 'B.Tech', city: 'Pune',
+      password: PASSWORD, confirmPassword: PASSWORD, captchaToken: CAPTCHA
+    });
+    assert.equal(reg.status, 202, JSON.stringify(reg.data));
+    assert.match(reg.data.devCode, /^\d{6}$/);
+    const ver = await call('POST', '/api/auth/verify-email', { email, code: reg.data.devCode });
+    assert.equal(ver.status, 201, JSON.stringify(ver.data));
+    return ver.data.user;
+  }
+
+  const future = () => new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+
+  test('registration validates, requires CAPTCHA and an emailed code', async () => {
+    const call = client();
+    const email = `reg-${id}@example.test`;
+    // server-side validation (bypassing the browser)
+    let r = await call('POST', '/api/auth/register', { name: 'A', email: 'bad', password: 'weak', confirmPassword: 'x', college: '', course: '', captchaToken: CAPTCHA });
+    assert.equal(r.status, 400);
+    assert.ok(r.data.fields.email && r.data.fields.password && r.data.fields.college);
+    r = await call('POST', '/api/auth/register', { name: 'Reg User', email, college: 'C', course: 'BA', password: PASSWORD, confirmPassword: PASSWORD, captchaToken: 'wrong' });
+    assert.equal(r.status, 400, 'bad CAPTCHA rejected');
+    assert.equal(r.data.captcha, true);
+
+    created.push(email);
+    r = await call('POST', '/api/auth/register', { name: 'Reg User', email, college: 'Coll', course: 'BA', password: PASSWORD, confirmPassword: PASSWORD, captchaToken: CAPTCHA });
+    assert.equal(r.status, 202);
+    const { rows } = await pool.query('select count(*)::int as n from public.users where email=$1', [email]);
+    assert.equal(rows[0].n, 0, 'no user row until the email is verified');
+
+    const wrong = r.data.devCode === '000000' ? '111111' : '000000';
+    let v = await call('POST', '/api/auth/verify-email', { email, code: wrong });
+    assert.equal(v.status, 400);
+    assert.match(v.data.error, /attempts left/);
+
+    const resend = await call('POST', '/api/auth/resend-code', { email, purpose: 'register' });
+    assert.equal(resend.status, 429, 'resend has a cooldown');
+
+    v = await call('POST', '/api/auth/verify-email', { email, code: r.data.devCode });
+    assert.equal(v.status, 201);
+    assert.equal(v.data.user.emailVerified, true);
+    assert.equal((await call('GET', '/api/auth/me')).data.user.email, email);
+
+    const dup = await call('POST', '/api/auth/register', { name: 'Reg User', email, college: 'Coll', course: 'BA', password: PASSWORD, confirmPassword: PASSWORD, captchaToken: CAPTCHA });
+    assert.equal(dup.status, 409);
+    assert.equal((await call('GET', `/api/auth/email-available?email=${email}`)).data.available, false);
+  });
+
+  test('login requires CAPTCHA, locks after repeated failures, password reset works', async () => {
+    const setup = client();
+    const email = `login-${id}@example.test`;
+    await signUp(setup, email);
+    const call = client();
+    assert.equal((await call('POST', '/api/auth/login', { email, password: PASSWORD })).status, 400, 'missing CAPTCHA');
+    for (let i = 0; i < 4; i += 1) {
+      const r = await call('POST', '/api/auth/login', { email, password: 'Wrong!Pass1', captchaToken: CAPTCHA });
+      assert.equal(r.status, 401);
+    }
+    const locked = await call('POST', '/api/auth/login', { email, password: 'Wrong!Pass1', captchaToken: CAPTCHA });
+    assert.equal(locked.status, 423);
+    assert.equal((await call('POST', '/api/auth/login', { email, password: PASSWORD, captchaToken: CAPTCHA })).status, 423, 'locked even with correct password');
+
+    const forgot = await call('POST', '/api/auth/forgot-password', { email, captchaToken: CAPTCHA });
+    assert.equal(forgot.status, 202);
+    const newPassword = 'N3w!Password';
+    assert.equal((await call('POST', '/api/auth/reset-password', { email, code: forgot.data.devCode, password: 'weak', confirmPassword: 'weak' })).status, 400);
+    const reset = await call('POST', '/api/auth/reset-password', { email, code: forgot.data.devCode, password: newPassword, confirmPassword: newPassword });
+    assert.equal(reset.status, 200, JSON.stringify(reset.data));
+    assert.equal((await setup('GET', '/api/profile')).status, 401, 'reset signs out existing sessions');
+    const ok = await call('POST', '/api/auth/login', { email, password: newPassword, captchaToken: CAPTCHA, remember: true });
+    assert.equal(ok.status, 200);
+    const sec = await call('GET', '/api/account/security');
+    assert.ok(sec.data.events.some(e => !e.success) && sec.data.events.some(e => e.success), 'login history records both outcomes');
+
+    const unknown = await call('POST', '/api/auth/forgot-password', { email: `nobody-${id}@example.test`, captchaToken: CAPTCHA });
+    assert.equal(unknown.status, 202, 'no account enumeration');
+  });
+
+  test('CRUD for every module with validation and ownership checks', async () => {
+    const alice = client();
+    const bob = client();
+    await signUp(alice, `alice-${id}@example.test`, 'Alice Rao');
+    await signUp(bob, `bob-${id}@example.test`, 'Bob Mehta');
+
+    const samples = {
+      gigs: { title: 'Build a portfolio site', category: 'Coding', budget: 5000, location: 'Remote', description: 'Need a responsive portfolio built in two weeks.' },
+      products: { title: 'Calculus textbook', category: 'Books', price: 300, city: 'Pune', condition: 'Good', description: 'Lightly used, no markings.' },
+      tutors: { name: 'Alice Rao', subject: 'Data Structures', level: 'College', rate: 400, mode: 'Online', availability: 'Weekends' },
+      opportunities: { title: 'Frontend intern', organization: 'Acme', type: 'Internship', location: 'Remote', stipend: 15000, deadline: future(), description: 'Work on React dashboards with our product team.' },
+      competitions: { title: 'Campus Hack', organizer: 'Tech Club', category: 'Hackathon', prize: 50000, deadline: future(), mode: 'Hybrid', description: 'A 24 hour hackathon for all students.' },
+      startups: { name: 'NoteSwap', founder: 'Alice Rao', category: 'EdTech', stage: 'Idea', description: 'Marketplace for lecture notes between students.', lookingFor: 'Designer' },
+      posts: { title: 'How to find internships?', community: 'Career Launchpad', body: 'Share what worked for you!' },
+      transactions: { type: 'income', category: 'Freelancing', amount: 2500, date: new Date().toISOString().slice(0, 10), note: 'Logo design' }
+    };
+
+    for (const [kind, body] of Object.entries(samples)) {
+      // Create: server rejects invalid data even without the browser.
+      const bad = await alice('POST', `/api/${kind}`, {});
+      assert.equal(bad.status, 400, `${kind} rejects empty body`);
+      const made = await alice('POST', `/api/${kind}`, body);
+      assert.equal(made.status, 201, `${kind} create: ${JSON.stringify(made.data)}`);
+      const item = made.data.item;
+      assert.equal(item.is_mine, true);
+
+      // Read
+      const list = await alice('GET', `/api/${kind}`);
+      assert.ok(list.data.items.some(x => x.id === item.id), `${kind} appears in list`);
+
+      // Update by owner
+      const field = ['description', 'body', 'availability', 'note'].find(k => k in body);
+      const updated = await alice('PUT', `/api/${kind}/${item.id}`, { ...body, [field]: `${body[field]} (edited)` });
+      assert.equal(updated.status, 200, `${kind} update: ${JSON.stringify(updated.data)}`);
+      assert.match(String(updated.data.item[field]), /edited/);
+
+      // Other users cannot edit or delete
+      if (kind !== 'transactions' && !['opportunities', 'competitions'].includes(kind)) {
+        assert.equal((await bob('PUT', `/api/${kind}/${item.id}`, body)).status, 403, `${kind} non-owner update blocked`);
+        assert.equal((await bob('DELETE', `/api/${kind}/${item.id}`)).status, 403, `${kind} non-owner delete blocked`);
+      }
+      samples[kind].id = item.id;
+    }
+
+    // Private finance and moderation visibility
+    assert.equal((await bob('GET', '/api/transactions')).data.items.length, 0, 'transactions are private');
+    assert.ok(!(await bob('GET', '/api/opportunities')).data.items.some(x => x.id === samples.opportunities.id), 'pending opportunities hidden from others');
+
+    // Validation details
+    const pastDeadline = await alice('POST', '/api/opportunities', { ...samples.opportunities, deadline: '2020-01-01' });
+    assert.equal(pastDeadline.status, 400);
+    const negative = await alice('POST', '/api/gigs', { ...samples.gigs, budget: -5 });
+    assert.equal(negative.status, 400);
+    assert.ok(negative.data.fields.budget);
+
+    // Status change via update
+    const sold = await alice('PUT', `/api/products/${samples.products.id}`, { ...samples.products, status: 'Sold' });
+    assert.equal(sold.data.item.status, 'Sold');
+
+    // Delete
+    const delTx = await alice('DELETE', `/api/transactions/${samples.transactions.id}`);
+    assert.equal(delTx.status, 200);
+    assert.equal((await alice('GET', '/api/transactions')).data.items.length, 0);
+
+    // Requests + inbox
+    assert.equal((await alice('POST', '/api/requests', { kind: 'gigs', targetId: samples.gigs.id, message: 'I want to do this myself', detail: '1' })).status, 400, 'cannot request own listing');
+    const req = await bob('POST', '/api/requests', { kind: 'gigs', targetId: samples.gigs.id, message: 'I have built five portfolio sites.', detail: '4500' });
+    assert.equal(req.status, 201, JSON.stringify(req.data));
+    assert.equal((await bob('POST', '/api/requests', { kind: 'gigs', targetId: samples.gigs.id, message: 'Second try at this one', detail: '4000' })).status, 409, 'no duplicate pending requests');
+    let inbox = await alice('GET', '/api/inbox');
+    assert.equal(inbox.data.received.length, 1);
+    assert.equal(inbox.data.received[0].contact, null, 'contact hidden before accepting');
+    assert.equal((await bob('PATCH', `/api/requests/proposals/${req.data.item.id}`, { status: 'Accepted' })).status, 403, 'sender cannot accept');
+    assert.equal((await alice('PATCH', `/api/requests/proposals/${req.data.item.id}`, { status: 'Accepted' })).status, 200);
+    inbox = await bob('GET', '/api/inbox');
+    assert.equal(inbox.data.sent[0].status, 'Accepted');
+    assert.equal(inbox.data.sent[0].contact, `alice-${id}@example.test`);
+
+    // Votes and comments
+    const postId = samples.posts.id;
+    let vote = await bob('POST', `/api/posts/${postId}/vote`);
+    assert.deepEqual(vote.data, { voted: true, votes: 1 });
+    vote = await bob('POST', `/api/posts/${postId}/vote`);
+    assert.deepEqual(vote.data, { voted: false, votes: 0 }, 'vote toggles off');
+    await bob('POST', `/api/posts/${postId}/vote`);
+    const comment = await bob('POST', `/api/posts/${postId}/comments`, { body: 'Try LinkedIn and college placement cells.' });
+    assert.equal(comment.status, 201);
+    assert.equal((await alice('DELETE', `/api/comments/${comment.data.item.id}`)).status, 403, 'cannot delete others\' comments');
+    const posts = await alice('GET', '/api/posts');
+    const p = posts.data.items.find(x => x.id === postId);
+    assert.equal(p.vote_count, 1);
+    assert.equal(p.comment_count, 1);
+
+    // Bookmarks
+    assert.equal((await bob('POST', '/api/bookmarks', { kind: 'products', targetId: samples.products.id })).data.saved, true);
+    const saved = await bob('GET', '/api/bookmarks');
+    assert.equal(saved.data.items[0].id, samples.products.id);
+
+    // Search + summary + insights
+    const search = await bob('GET', '/api/search?q=portfolio');
+    assert.ok(search.data.results.some(r => r.id === samples.gigs.id));
+    const summary = await alice('GET', '/api/summary');
+    assert.equal(summary.status, 200);
+    assert.ok(summary.data.counts.gigs >= 1);
+    assert.equal((await alice('GET', '/api/finance/insights')).data.months.length, 6);
+
+    // Delete a listing removes it
+    assert.equal((await alice('DELETE', `/api/gigs/${samples.gigs.id}`)).status, 200);
+    assert.equal((await alice('GET', `/api/gigs/${samples.gigs.id}`)).status, 404);
+  });
+
+  test('admin moderation and profile management', async () => {
+    const admin = client();
+    const student = client();
+    await signUp(admin, adminEmail, 'Admin User');
+    await signUp(student, `student-${id}@example.test`, 'Sam Student');
+    assert.equal((await student('GET', '/api/admin/queue')).status, 403);
+    const opp = await student('POST', '/api/opportunities', { title: 'Research assistant', organization: 'Lab', type: 'Research', location: 'Campus', stipend: 8000, deadline: future(), description: 'Assist with data collection and analysis.' });
+    const queue = await admin('GET', '/api/admin/queue');
+    assert.ok(queue.data.items.some(x => x.id === opp.data.item.id));
+    assert.equal((await admin('PATCH', `/api/admin/opportunities/${opp.data.item.id}`, { status: 'Approved' })).status, 200);
+    const other = client();
+    await signUp(other, `viewer-${id}@example.test`, 'Vik Viewer');
+    assert.ok((await other('GET', '/api/opportunities')).data.items.some(x => x.id === opp.data.item.id), 'approved is public');
+
+    // Profile + budget + password change
+    const prof = await student('PUT', '/api/profile', { name: 'Sam Student', college: 'IIT', course: 'B.Tech', city: 'Delhi', bio: 'Loves building things.', skills: 'JS, SQL' });
+    assert.equal(prof.data.user.city, 'Delhi');
+    assert.equal((await student('PUT', '/api/profile', { name: '1', college: '', course: '' })).status, 400);
+    assert.equal((await student('PUT', '/api/profile/budget', { monthlyBudget: 6000 })).data.user.monthlyBudget, 6000);
+    assert.equal((await student('PUT', '/api/account/password', { currentPassword: 'nope', password: 'An0ther!Pass', confirmPassword: 'An0ther!Pass' })).status, 401);
+    assert.equal((await student('PUT', '/api/account/password', { currentPassword: PASSWORD, password: 'An0ther!Pass', confirmPassword: 'An0ther!Pass' })).status, 200);
+    const v = await student('POST', '/api/profile-versions', { title: 'Internship version', content: 'Focused on web development projects.' });
+    assert.equal(v.status, 201);
+    assert.equal((await student('DELETE', `/api/profile-versions/${v.data.item.id}`)).status, 200);
+  });
+
+  test('security: cross-site writes and non-JSON bodies are rejected', async () => {
+    const res = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{}' });
+    assert.equal(res.status, 403);
+    const html = await fetch(`${base}/`);
+    assert.match(html.headers.get('content-security-policy'), /default-src 'self'/);
+    assert.equal(html.headers.get('x-frame-options'), 'DENY');
+  });
+}

@@ -106,5 +106,83 @@ alter table public.enquiries enable row level security;
 alter table public.tutoring_requests enable row level security;
 alter table public.profile_versions enable row level security;
 
+
+-- ---------------------------------------------------------------------------
+-- v2 additions. Every statement is idempotent, so this file can be re-run
+-- safely on an existing database (the server also runs it at start-up).
+-- ---------------------------------------------------------------------------
+
+-- Account security columns.
+alter table public.users add column if not exists email_verified_at timestamptz;
+alter table public.users add column if not exists failed_login_count integer not null default 0;
+alter table public.users add column if not exists locked_until timestamptz;
+alter table public.users add column if not exists last_login_at timestamptz;
+alter table public.users add column if not exists monthly_budget numeric(12,2) not null default 0;
+
+-- One-time email codes for registration and password reset.
+-- Only a SHA-256 hash of the code is stored; payload holds the pending sign-up.
+create table if not exists public.email_codes (
+  id uuid primary key default gen_random_uuid(),
+  email text not null,
+  purpose text not null check (purpose in ('register','reset')),
+  code_hash text not null,
+  payload jsonb not null default '{}'::jsonb,
+  attempts integer not null default 0,
+  expires_at timestamptz not null,
+  last_sent_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  unique (email, purpose)
+);
+
+-- Login history shown on the Security page.
+create table if not exists public.login_events (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  success boolean not null,
+  ip text not null default '',
+  user_agent text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists login_events_user_idx on public.login_events(user_id, created_at desc);
+
+-- Real upvotes and comments for The Commons.
+create table if not exists public.post_votes (
+  post_id uuid not null references public.posts(id) on delete cascade,
+  user_id uuid not null references public.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (post_id, user_id)
+);
+create table if not exists public.post_comments (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts(id) on delete cascade,
+  user_id uuid not null references public.users(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 1000),
+  created_at timestamptz not null default now()
+);
+create index if not exists post_comments_post_idx on public.post_comments(post_id, created_at);
+
+-- Saved items ("bookmarks") across every module.
+create table if not exists public.bookmarks (
+  user_id uuid not null references public.users(id) on delete cascade,
+  kind text not null,
+  target_id uuid not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, kind, target_id)
+);
+
+-- Requests now record which module they target and when the owner responded.
+alter table public.proposals add column if not exists target_kind text;
+alter table public.enquiries add column if not exists target_kind text;
+alter table public.tutoring_requests add column if not exists target_kind text;
+alter table public.proposals add column if not exists responded_at timestamptz;
+alter table public.enquiries add column if not exists responded_at timestamptz;
+alter table public.tutoring_requests add column if not exists responded_at timestamptz;
+
+alter table public.email_codes enable row level security;
+alter table public.login_events enable row level security;
+alter table public.post_votes enable row level security;
+alter table public.post_comments enable row level security;
+alter table public.bookmarks enable row level security;
+
 -- The application server connects through DATABASE_URL and enforces ownership checks
 -- before every write. Keep the database role private; never expose DATABASE_URL.

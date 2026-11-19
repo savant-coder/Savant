@@ -1,51 +1,111 @@
-# OnlyStudents — persistent full-stack website
+# OnlyStudents
 
-This project uses the merged OnlyStudents UI with an Express backend and Supabase PostgreSQL persistence.
+A full-stack student platform: freelance gigs, a campus marketplace, tutoring, moderated internships and competitions, a discussion board, and a personal finance tracker. It is built with plain **HTML, CSS and JavaScript** on the front end and **Node.js + Express + PostgreSQL (Supabase)** on the back end.
 
-## Setup
-
-1. Install Node.js 18+.
-2. In Supabase, create a project and copy its PostgreSQL connection string from **Project Settings → Database → Connection string**.
-3. Open Supabase **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql).
-4. Copy `.env.example` to `.env` and fill in `DATABASE_URL` and a random `SESSION_SECRET` of at least 32 characters.
-5. On `localhost`, the server uses Google's published reCAPTCHA v2 test keys if neither CAPTCHA key is set. These keys always pass verification and are only for demos. For any other host, set your own `RECAPTCHA_SITE_KEY` and `RECAPTCHA_SECRET_KEY` environment variables.
-6. Optionally configure SMTP. Without SMTP, the server logs a simulated welcome email instead.
-7. Install and run:
+## Quick start
 
 ```bash
 npm install
-npm start
+cp .env.example .env      # then fill in DATABASE_URL and SESSION_SECRET
+npm run seed              # optional: demo users and content for presentations
+npm start                 # http://localhost:3000
 ```
 
-Open <http://localhost:3000>.
+The server applies `supabase/schema.sql` automatically on start-up. Every statement in it is idempotent, so you can also run it by hand in the Supabase SQL editor or with `npm run migrate`.
+
+**Demo accounts** (after `npm run seed`), password `Demo@1234`:
+
+| Email | Role |
+|---|---|
+| aarav@demo.onlystudents.app | Admin, has finance data |
+| diya@demo.onlystudents.app | Student |
+| kabir@demo.onlystudents.app | Student (tutor) |
+
+To make any account an admin: `npm run make-admin -- someone@example.com`, or list emails in `ADMIN_EMAILS` before they sign up.
+
+## Feature map (matches the evaluation criteria)
+
+### Login and authentication
+- **Two-step sign-up with email verification.** Step 1 validates the details, checks reCAPTCHA and emails a 6-digit code. Step 2 checks the code; only then is the account created. Codes expire after 10 minutes, allow 5 attempts, can be resent after a 60-second cooldown, and are stored only as SHA-256 hashes.
+- **Google reCAPTCHA v2** on sign-up, login and forgot-password, verified server-side with Google.
+- **Passwords**: bcrypt (12 rounds), strength rules (length, upper, lower, number, symbol), a live strength meter, show/hide toggle and a Caps Lock warning.
+- **Brute-force protection**: 5 wrong passwords lock the account for 15 minutes (with an email alert), auth endpoints are rate-limited, and unknown emails take the same time to reject (no account enumeration).
+- **Sessions**: stored in PostgreSQL, HTTP-only SameSite cookies, regenerated on login (prevents session fixation), "Remember me for 30 days".
+- **Forgot password** via an emailed code. Resetting signs out every device.
+- **Security page**: verified-email badge, login history (successful and failed, with device and IP), active session count, "Sign out other devices", and password change.
+
+### Form validation (client and server)
+All rules live in **one file, `shared/validation.js`**, which the browser loads as a script and the server loads with `require`.
+- **Client side:** errors appear when you leave a field and update as you type, plus character counters, date limits and a summary when several fields are wrong.
+- **Server side:** the same rules run again before any database write, and the API returns per-field messages that the form shows next to the right input. Try submitting with JavaScript validation bypassed (for example with `curl`) to see the server reject it.
+
+### CRUD
+Eight database-backed modules: Gigs, Bazaar items, Tutors, Opportunities, Competitions, Startups, Posts and Transactions. Each supports **Create, Read, Update and Delete**, with ownership checks (only the creator, or an admin, can edit or delete). Profile versions, comments, bookmarks and requests add more create and delete flows.
+
+### Data presentation
+- Card **and** table views, with sortable columns in table view
+- Instant search, category chips, status filter, sort menu, "Only mine", result counts
+- **Ctrl/Cmd + K command palette** that searches every module on the server
+- Dashboard with stats, upcoming deadlines and a recent activity feed
+- SVG charts (6-month income vs expenses, spending by category) with tooltips
+
+### Extra and innovative features
+- **Inbox workflow:** send a proposal, enquiry or session request; the owner accepts or declines; contact emails are revealed only after acceptance; the sidebar badge updates live (30-second polling) and shows a notification when new requests arrive
+- **Admin moderation** queue for opportunities and competitions
+- **Real upvotes** (one per user, toggle) and **comment threads** in The Commons
+- **Saved items** (bookmarks) across modules
+- **Monthly budget** with an 80% / 100% warning, savings rate and month-over-month insight
+- **CSV export** of transactions
+- **Profile Studio:** live preview, completeness ring, copyable professional headline, saved profile versions
+- **Dark mode**, deadline countdown badges, skeleton loaders, smooth transitions, toasts, accessible modals (focus trap, Esc), and a fully responsive layout down to phone width
+
+## Email setup
+
+Pick one in `.env`:
+
+1. **Gmail SMTP:** turn on 2-Step Verification on the Google account, create an App Password at <https://myaccount.google.com/apppasswords>, then set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER`, `SMTP_PASS` (the 16-character app password) and `MAIL_FROM`.
+2. **Brevo API:** use this when your host blocks SMTP ports (several free hosting tiers do). Verify your sender address in Brevo and set `BREVO_API_KEY` and `MAIL_FROM`.
+
+With neither configured, the server runs in **console mode**: codes are printed in the server log and, outside production, shown on the verification screen so the flow can still be demonstrated. In production with no email provider, sign-up returns a clear error instead.
+
+## Project structure
+
+```
+server.js                 Express app: middleware and route mounting
+shared/validation.js      Validation rules shared by browser and server
+src/config.js             Environment configuration
+src/db.js                 PostgreSQL pool, transactions, migrations
+src/middleware.js         Security headers (CSP), CSRF guard, rate limiting, reCAPTCHA, auth, errors
+src/mailer.js             Verification, reset and alert emails (SMTP / Brevo / console)
+src/routes/auth.js        Register + email code, login + lockout, password reset
+src/routes/account.js     Profile, budget, password change, security log, account deletion
+src/routes/resources.js   Generic CRUD for all eight modules
+src/routes/features.js    Votes, comments, bookmarks, requests/inbox, search, dashboard, admin
+public/index.html         HTML shell
+public/css/styles.css     Design system (tokens, light/dark themes, components, responsive)
+public/js/app.js          Boot, hash router, sidebar, command palette, theme
+public/js/core/*.js       API client, DOM helpers, form engine, modals/toasts, charts, icons, CAPTCHA
+public/js/pages/*.js      One file per screen
+supabase/schema.sql       Idempotent database schema
+scripts/                  seed, migrate, make-admin
+tests/                    Integration tests (node:test)
+```
 
 ## Security model
 
-- Passwords are hashed with bcrypt using 12 salt rounds.
-- Sessions use `express-session` with the PostgreSQL-backed `connect-pg-simple` store.
-- Session cookies are HTTP-only, SameSite=Lax, and Secure in production.
-- Registration and login render Google reCAPTCHA v2 after the API is ready and require a token that the server verifies with Google before continuing. CAPTCHA load failures are shown on the form; failed or timed-out server verification is rejected.
-- The test-key fallback is limited to localhost, including when `NODE_ENV=production`; configure real keys registered for any deployed domain.
-- SQL queries use parameters; database writes enforce authenticated ownership checks.
-- `DATABASE_URL`, `SESSION_SECRET`, SMTP credentials, and the reCAPTCHA secret must stay server-side and must never be committed.
+- Parameterised SQL everywhere; table and column names come only from a fixed server-side list.
+- Content-Security-Policy, X-Frame-Options, nosniff, Referrer-Policy and HSTS (production).
+- Every state-changing API request must be JSON from this site's own origin (CSRF guard). Account deletion also requires the Origin header to be present.
+- Everything user-supplied is HTML-escaped before rendering (XSS).
+- Financial records are private to their owner. Pending opportunities and competitions are visible only to their creator and admins.
+- Account deletion needs the current password and the word `DELETE`, runs in one transaction, and removes every session.
 
-## Account deletion
+## Tests
 
-The Profile Studio page includes **Account settings → Delete Account**. Deletion requires the current password and typing `DELETE`. The endpoint is authenticated, same-origin protected, and runs inside a PostgreSQL transaction. The schema's existing `ON DELETE CASCADE` constraints remove records owned by the user, including profile versions, listings, posts, transactions, proposals, enquiries, and tutoring requests. Sessions are deleted explicitly. Requests authored by other users are preserved, with target references to the deleted user's listings anonymized. The current schema has no uploaded-file table or storage integration. **No database schema change is required.**
+Use a **separate, disposable** database. The tests create and delete data.
 
-### Run the integration test locally
+```bash
+TEST_DATABASE_URL=postgresql://... npm test
+```
 
-Use a dedicated, disposable Supabase/PostgreSQL test database. The integration test deliberately requires `TEST_DATABASE_URL` rather than using `DATABASE_URL`, because it deletes test data and creates a temporary foreign-key blocker.
-
-1. Create a separate test database and run `supabase/schema.sql` in its SQL editor.
-2. Add its database connection string as `TEST_DATABASE_URL` in your local, uncommitted `.env` file. Never use your production database for this test.
-3. Make sure your `.env` also has a `SESSION_SECRET` of at least 32 characters. If your Supabase connection requires SSL, set `DATABASE_SSL=true`.
-4. Run `npm install`, then `npm test`.
-
-The test checks logged-out, cross-origin, incorrect-password, and wrong-confirmation rejection; rollback when a foreign-key restriction blocks deletion; cascading removal of user-owned records; preservation of another user's proposal and transaction; anonymization of the proposal's deleted-listing reference; and invalidation of all sessions. Without `TEST_DATABASE_URL`, the test is reported as skipped and does not touch the configured app database.
-
-To test the UI, start the app against a disposable database with `npm start`, create a test account, and use **Profile Studio → Account settings → Delete Account**. Verify incorrect password shows an error without deleting the account, then confirm with the correct password and the exact word `DELETE`. The account should be returned to Login and its previous session should no longer access protected APIs.
-
-## Persistence
-
-New accounts start with blank profile fields. Listings, profiles, posts, applications, and transactions are stored in Supabase and remain available after browser refreshes and server restarts.
+`tests/features.test.js` covers sign-up with email codes, CAPTCHA rejection, login lockout, password reset, CRUD and permissions for all eight modules, server-side validation, requests and inbox, votes, comments, bookmarks, search, admin moderation, profile and password changes, and the CSRF and CSP headers. `tests/account-deletion.test.js` covers account deletion. CAPTCHA is bypassed only inside the test process (`NODE_ENV=test`).
