@@ -43,6 +43,7 @@ app.get('/api/config', (req, res) => {
 });
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/auth', require('./src/routes/auth'));
+app.use('/api/auth/google', require('./src/routes/google'));
 
 // Everything below requires a signed-in user.
 app.use('/api', requireAuth);
