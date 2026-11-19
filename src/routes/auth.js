@@ -141,9 +141,9 @@ router.post('/verify-email', authLimiter, asyncRoute(async (req, res) => {
     await client.query('delete from public.email_codes where id=$1', [row.id]);
     try {
       const { rows } = await client.query(
-        `insert into public.users(name,email,password_hash,college,course,city,role,email_verified_at,last_login_at)
-         values($1,$2,$3,$4,$5,$6,$7,now(),now()) returning ${USER_COLUMNS}`,
-        [p.name, email, p.passwordHash, p.college, p.course, p.city, role]
+        `insert into public.users(name,email,password_hash,college,course,city,role,email_verified_at,last_login_at,google_sub)
+         values($1,$2,$3,$4,$5,$6,$7,now(),now(),$8) returning ${USER_COLUMNS}`,
+        [p.name, email, p.passwordHash, p.college, p.course, p.city, role, p.googleSub || null]
       );
       return rows[0];
     } catch (error) {
