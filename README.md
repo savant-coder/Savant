@@ -1,6 +1,6 @@
-# OnlyStudents — persistent full-stack website
+# Savant — persistent full-stack website
 
-This project uses the merged OnlyStudents UI with an Express backend and Supabase PostgreSQL persistence.
+This project uses the merged Savant UI with an Express backend and Supabase PostgreSQL persistence.
 
 ## Setup
 

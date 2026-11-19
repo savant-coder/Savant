@@ -1,8 +1,8 @@
 {
-  "name": "onlystudents-merged",
+  "name": "savant",
   "version": "1.0.0",
   "private": true,
-  "description": "OnlyStudents dynamic course project demo",
+  "description": "Savant course project demo",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
