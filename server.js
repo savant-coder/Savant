@@ -78,6 +78,20 @@ function validate(body, fields) {
   const missing = required(body, fields);
   return missing.length ? `Please fill: ${missing.join(', ')}.` : '';
 }
+function requireSameOrigin(req, res, next) {
+  const source = req.get('origin') || req.get('referer');
+  if (!source) return res.status(403).json({ error: 'Account deletion must be requested from this website.' });
+  try {
+    const sourceOrigin = new URL(source).origin;
+    const requestOrigin = new URL(`${req.protocol}://${req.get('host')}`).origin;
+    if (sourceOrigin !== requestOrigin || (req.get('sec-fetch-site') && req.get('sec-fetch-site') !== 'same-origin')) {
+      return res.status(403).json({ error: 'Account deletion must be requested from this website.' });
+    }
+  } catch {
+    return res.status(403).json({ error: 'Account deletion must be requested from this website.' });
+  }
+  next();
+}
 async function verifyRecaptcha(token, remoteip, hostname) {
   if (!token) return false;
   const { secretKey } = recaptchaKeys(hostname);
@@ -218,6 +232,75 @@ app.post('/api/auth/logout', (req, res) => req.session.destroy(error => {
 }));
 
 app.use('/api', requireAuth);
+app.delete('/api/account', requireSameOrigin, asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  if (typeof body.password !== 'string' || !body.password) {
+    return res.status(400).json({ error: 'Enter your current password to confirm account deletion.' });
+  }
+  if (body.confirmation !== 'DELETE') {
+    return res.status(400).json({ error: 'Type DELETE exactly to confirm account deletion.' });
+  }
+
+  const client = await pool.connect();
+  let transactionOpen = false;
+  try {
+    await client.query('BEGIN');
+    transactionOpen = true;
+    const { rows: userRows } = await client.query('select password_hash from public.users where id=$1 for update', [req.user.id]);
+    if (!userRows[0] || !await bcrypt.compare(body.password, userRows[0].password_hash)) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(401).json({ error: 'The password you entered is incorrect.' });
+    }
+
+    const { rows: ownedContent } = await client.query(
+      `select id from public.gigs where owner_id=$1
+       union select id from public.products where owner_id=$1
+       union select id from public.tutors where owner_id=$1
+       union select id from public.opportunities where owner_id=$1
+       union select id from public.competitions where owner_id=$1
+       union select id from public.posts where owner_id=$1
+       union select id from public.startups where owner_id=$1`,
+      [req.user.id]
+    );
+    const contentIds = ownedContent.map(row => row.id);
+    // Preserve other users' requests while severing references to this account's deleted listings.
+    if (contentIds.length) {
+      for (const table of ['proposals', 'enquiries', 'tutoring_requests']) {
+        await client.query(
+          `update public.${table} set target_id=gen_random_uuid() where user_id<>$2 and target_id=any($1::uuid[])`,
+          [contentIds, req.user.id]
+        );
+      }
+    }
+    // Sessions are not foreign-keyed to users, so remove every session explicitly.
+    await client.query("delete from public.session where sess->>'userId'=$1", [req.user.id]);
+    const { rowCount } = await client.query('delete from public.users where id=$1', [req.user.id]);
+    if (rowCount !== 1) throw new Error('The authenticated account could not be found.');
+    await client.query('COMMIT');
+    transactionOpen = false;
+  } catch (error) {
+    if (transactionOpen) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('Account deletion rollback failed:', rollbackError.message);
+      }
+    }
+    if (error.code === '23503') {
+      return res.status(409).json({ error: 'Account deletion could not be completed because a linked database record blocks it. No changes were made.' });
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  // Database sessions were removed in the transaction; prevent express-session from saving this one.
+  req.session = null;
+  res.clearCookie('connect.sid', { httpOnly: true, sameSite: 'lax', secure: isProduction });
+  res.json({ ok: true, message: 'Your account has been permanently deleted.' });
+}));
+
 app.get('/api/summary', asyncRoute(async (req, res) => {
   const kinds = ['gigs', 'products', 'tutors', 'transactions', 'opportunities', 'competitions', 'posts', 'startups'];
   const queries = await Promise.all(kinds.map(k => pool.query(`select count(*)::int as count from public.${definitions[k].table}${k === 'transactions' ? ' where owner_id=$1' : ''}`, k === 'transactions' ? [req.user.id] : [])));
@@ -284,4 +367,8 @@ app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   res.status(500).json({ error: 'Unexpected server error.' });
 });
-app.listen(PORT, () => console.log(`OnlyStudents running at http://localhost:${PORT}`));
+if (require.main === module) {
+  app.listen(PORT, () => console.log(`OnlyStudents running at http://localhost:${PORT}`));
+}
+
+module.exports = { app, pool };
