@@ -134,7 +134,7 @@ async function profileTab(root, reload) {
 }
 
 async function securityTab(root, reload) {
-  const sec = await get('/api/account/security');
+  const [sec, google] = await Promise.all([get('/api/account/security'), get('/api/account/google')]);
   const u = state.user;
   root.innerHTML = `<div class="grid grid-2">
     <div class="stack" style="gap:16px">
@@ -145,6 +145,8 @@ async function securityTab(root, reload) {
           <div class="list-item"><span class="list-icon">${icon('calendar')}</span><div class="grow"><div class="title">Member since ${esc(formatDate(u.createdAt))}</div><div class="small muted">Last login ${u.lastLoginAt ? esc(timeAgo(u.lastLoginAt)) : '–'}</div></div></div>
           <div class="list-item"><span class="list-icon">${icon('device')}</span><div class="grow"><div class="title">${plural(sec.activeSessions, 'active session')}</div><div class="small muted">Devices currently signed in</div></div>
             <button class="btn btn-sm" data-logout-others ${sec.activeSessions <= 1 ? 'disabled' : ''}>Sign out others</button></div>
+          <div class="list-item"><span class="list-icon">${icon('shield')}</span><div class="grow"><div class="title">Google account</div><div class="small muted">${google.linked ? 'A Google account is linked to this Savant account.' : 'Connect Google after confirming your Savant password.'}</div></div>
+            ${google.linked ? '<span class="badge success">Linked</span>' : '<button class="btn btn-sm" data-google-link>Link Google</button>'}</div>
         </div>
       </div>
       <div class="card pad-lg"><div class="card-head"><div><h3>Change password</h3><p>Other devices are signed out after a change.</p></div></div>
@@ -166,6 +168,26 @@ async function securityTab(root, reload) {
       toast('Password updated. Other devices were signed out.');
       reload();
     }
+  });
+  $('[data-google-link]', root)?.addEventListener('click', () => {
+    const fields = [{ name: 'password', label: 'Current Savant password', type: 'password', required: true, autocomplete: 'current-password' }];
+    openModal({
+      title: 'Link your Google account',
+      subtitle: 'Confirm your Savant password, then choose the Google account to connect.',
+      body: `<form id="google-link-form"><div class="form-error" role="alert"></div>${renderFields(fields)}
+        <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary" type="submit">Continue to Google</button></div></form>`,
+      onMount(el, close) {
+        bindForm($('#google-link-form', el), fields, {
+          busyLabel: 'Opening Google…',
+          async onSubmit(values) {
+            const { url } = await post('/api/account/google/start', values);
+            if (!url || !url.startsWith('https://accounts.google.com/')) throw new Error('Google returned an invalid sign-in address.');
+            close();
+            window.location.assign(url);
+          }
+        });
+      }
+    });
   });
   $('[data-logout-others]', root)?.addEventListener('click', async event => {
     const restore = busy(event.currentTarget);
