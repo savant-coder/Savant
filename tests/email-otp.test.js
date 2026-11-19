@@ -75,6 +75,7 @@ if (!process.env.TEST_DATABASE_URL) {
       const otp = latestCode();
       const duplicate = await request('/api/auth/register', registration(email));
       assert.equal(duplicate.status, 202, 'duplicate registration should not reveal account status');
+      assert.deepEqual(await duplicate.json(), await register.json(), 'new and existing registrations must receive the same response');
       assert.equal(sentMail.length, 1, 'duplicate should not issue another OTP during cooldown');
 
       const beforeLogin = await request('/api/auth/login', { email, password: 'Correct horse battery 42!', captchaToken: 'test-token' });
@@ -83,8 +84,12 @@ if (!process.env.TEST_DATABASE_URL) {
       const wrongOtp = otp === '999999' ? '999998' : '999999';
       const bad = await request('/api/auth/verify-email', { email, otp: wrongOtp });
       assert.equal(bad.status, 400, 'incorrect code is rejected');
+      const unknownCode = await request('/api/auth/verify-email', { email: 'missing-' + crypto.randomUUID() + '@example.test', otp: '123456' });
+      assert.deepEqual(await unknownCode.json(), await bad.json(), 'OTP errors must not reveal whether an email is registered');
       const resendTooSoon = await request('/api/auth/resend-otp', { email });
       assert.equal(resendTooSoon.status, 202, 'resend response is generic');
+      const unknownResend = await request('/api/auth/resend-otp', { email: 'missing-' + crypto.randomUUID() + '@example.test' });
+      assert.deepEqual(await unknownResend.json(), await resendTooSoon.json(), 'resend responses must not reveal account status');
       await pool.query('update public.users set email_otp_last_sent_at=now()-interval \'61 seconds\' where email=$1', [email]);
       assert.equal((await request('/api/auth/resend-otp', { email })).status, 202);
       const newOtp = latestCode();
