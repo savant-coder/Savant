@@ -1,0 +1,287 @@
+require('dotenv').config();
+console.log("Environment:", process.env.NODE_ENV);
+console.log("Port:", process.env.PORT);
+console.log("Database configured:", !!process.env.DATABASE_URL);
+console.log("Supabase configured:", !!process.env.SUPABASE_URL);
+console.log("CAPTCHA configured:", !!process.env.RECAPTCHA_SECRET_KEY);
+
+const path = require('node:path');
+const bcrypt = require('bcryptjs');
+const express = require('express');
+const session = require('express-session');
+const PgSession = require('connect-pg-simple')(session);
+const { Pool } = require('pg');
+const nodemailer = require('nodemailer');
+
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+const publicDir = path.join(__dirname, 'public');
+
+// Google's published reCAPTCHA v2 test keys always pass verification. Restrict
+// their fallback to localhost so a production deployment cannot silently lose bot protection.
+const recaptchaTestKeys = {
+  siteKey: '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI',
+  secretKey: '6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe'
+};
+
+function recaptchaKeys(hostname) {
+  const envSiteKey = (process.env.RECAPTCHA_SITE_KEY || '').trim();
+  const envSecretKey = (process.env.RECAPTCHA_SECRET_KEY || '').trim();
+  if (envSiteKey && envSecretKey) {
+    return { siteKey: envSiteKey, secretKey: envSecretKey };
+  }
+  const localHost = ['localhost', '127.0.0.1', '::1'].includes(String(hostname || '').replace(/^\[|\]$/g, ''));
+  return localHost && !envSiteKey && !envSecretKey ? recaptchaTestKeys : { siteKey: '', secretKey: '' };
+}
+
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required. Copy .env.example to .env and configure Supabase.');
+if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters.');
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: isProduction || process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+  max: 10,
+  idleTimeoutMillis: 30000
+});
+
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '1mb' }));
+app.use(session({
+  store: new PgSession({ pool, tableName: 'session', createTableIfMissing: false }),
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  rolling: true,
+  cookie: { httpOnly: true, sameSite: 'lax', secure: isProduction, maxAge: 1000 * 60 * 60 * 24 * 7 }
+}));
+
+const asyncRoute = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+const clean = value => typeof value === 'string' ? value.trim() : value;
+const emailOk = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value || '');
+const positive = value => Number.isFinite(Number(value)) && Number(value) > 0;
+const required = (body, fields) => fields.filter(field => !clean(body[field]));
+const publicUser = user => ({ id: user.id, name: user.name, email: user.email, role: user.role, college: user.college, course: user.course, city: user.city, bio: user.bio, skills: user.skills });
+
+async function currentUser(req) {
+  if (!req.session.userId) return null;
+  const { rows } = await pool.query('select id,name,email,role,college,course,city,bio,skills from public.users where id=$1', [req.session.userId]);
+  return rows[0] || null;
+}
+async function requireAuth(req, res, next) {
+  const user = await currentUser(req);
+  if (!user) return res.status(401).json({ error: 'Please log in to continue.' });
+  req.user = user;
+  next();
+}
+function validate(body, fields) {
+  const missing = required(body, fields);
+  return missing.length ? `Please fill: ${missing.join(', ')}.` : '';
+}
+async function verifyRecaptcha(token, remoteip, hostname) {
+  if (!token) return false;
+  const { secretKey } = recaptchaKeys(hostname);
+  if (!secretKey) return false;
+  try {
+    const response = await fetch('https://www.google.com/recaptcha/api/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ secret: secretKey, response: token, ...(remoteip ? { remoteip } : {}) }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) return false;
+    const result = await response.json();
+    return result.success === true;
+  } catch (error) {
+    console.error('reCAPTCHA verification request failed:', error.message);
+    return false;
+  }
+}
+function mailer() {
+  if (!process.env.SMTP_HOST) return null;
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: Number(process.env.SMTP_PORT) === 465,
+    auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined
+  });
+}
+async function sendWelcomeEmail(user) {
+  const message = {
+    from: process.env.MAIL_FROM || 'OnlyStudents <no-reply@example.com>',
+    to: user.email,
+    subject: 'Welcome to OnlyStudents',
+    text: `Hi ${user.name},\n\nYour OnlyStudents account has been created. You can now explore opportunities, publish listings and build your professional profile.\n`
+  };
+  const transport = mailer();
+  if (transport) await transport.sendMail(message);
+  else console.log(`[simulated-mail] ${message.to}: ${message.subject}`);
+}
+
+const definitions = {
+  gigs: { table: 'gigs', fields: ['title', 'category', 'budget', 'location', 'description'], numeric: ['budget'] },
+  products: { table: 'products', fields: ['title', 'category', 'price', 'city', 'condition', 'description'], numeric: ['price'] },
+  tutors: { table: 'tutors', fields: ['name', 'subject', 'level', 'rate', 'mode', 'availability'], numeric: ['rate'] },
+  opportunities: { table: 'opportunities', fields: ['title', 'organization', 'type', 'location', 'stipend', 'deadline', 'description'], numeric: ['stipend'] },
+  competitions: { table: 'competitions', fields: ['title', 'organizer', 'category', 'prize', 'deadline', 'mode', 'description'], numeric: ['prize'] },
+  posts: { table: 'posts', fields: ['title', 'community', 'body'], numeric: [] },
+  startups: { table: 'startups', fields: ['name', 'founder', 'category', 'stage', 'description', 'lookingFor'], numeric: [] },
+  transactions: { table: 'transactions', fields: ['type', 'category', 'amount', 'date'], numeric: ['amount'] }
+};
+function validateCollection(kind, body) {
+  const definition = definitions[kind];
+  const basic = validate(body, definition.fields);
+  if (basic) return basic;
+  if (definition.numeric.some(key => !positive(body[key]))) return 'Amounts must be positive numbers.';
+  if (kind === 'transactions' && !['income', 'expense'].includes(body.type)) return 'Transaction type is invalid.';
+  if ((kind === 'opportunities' || kind === 'competitions') && Number.isNaN(Date.parse(body.deadline))) return 'Choose a valid deadline.';
+  return '';
+}
+function mapBody(kind, body) {
+  const mapped = { ...body };
+  if (kind === 'startups') mapped.looking_for = mapped.lookingFor;
+  if (kind === 'transactions') mapped.note = clean(mapped.note) || '';
+  return mapped;
+}
+async function readCollection(kind, user) {
+  const select = {
+    gigs: `select g.*,u.name as owner from public.gigs g join public.users u on u.id=g.owner_id order by g.created_at desc`,
+    products: `select p.*,u.name as owner from public.products p join public.users u on u.id=p.owner_id order by p.created_at desc`,
+    tutors: `select * from public.tutors order by created_at desc`,
+    opportunities: `select o.*,u.name as owner from public.opportunities o join public.users u on u.id=o.owner_id where o.status='Approved' or o.owner_id=$1 order by o.deadline asc`,
+    competitions: `select c.*,u.name as owner from public.competitions c join public.users u on u.id=c.owner_id where c.status='Approved' or c.owner_id=$1 order by c.deadline asc`,
+    posts: `select p.*,u.name as author,to_char(p.created_at,'Mon DD, YYYY') as "createdAt" from public.posts p join public.users u on u.id=p.owner_id order by p.created_at desc`,
+    startups: `select * from public.startups order by created_at desc`,
+    transactions: `select * from public.transactions where owner_id=$1 order by date desc,created_at desc`
+  }[kind];
+  const params = ['opportunities', 'competitions', 'transactions'].includes(kind) ? [user.id] : [];
+  const { rows } = await pool.query(select, params);
+  return rows;
+}
+async function insertCollection(kind, body, user) {
+  const m = mapBody(kind, body), table = definitions[kind].table;
+  if (kind === 'gigs') return pool.query(`insert into ${table}(owner_id,title,category,budget,location,description) values($1,$2,$3,$4,$5,$6) returning *`, [user.id, m.title, m.category, m.budget, m.location, m.description]);
+  if (kind === 'products') return pool.query(`insert into ${table}(owner_id,title,category,price,city,condition,description) values($1,$2,$3,$4,$5,$6,$7) returning *`, [user.id, m.title, m.category, m.price, m.city, m.condition, m.description]);
+  if (kind === 'tutors') return pool.query(`insert into ${table}(owner_id,name,subject,level,rate,mode,availability) values($1,$2,$3,$4,$5,$6,$7) returning *`, [user.id, m.name, m.subject, m.level, m.rate, m.mode, m.availability]);
+  if (kind === 'opportunities') return pool.query(`insert into ${table}(owner_id,title,organization,type,location,stipend,deadline,description) values($1,$2,$3,$4,$5,$6,$7,$8) returning *`, [user.id, m.title, m.organization, m.type, m.location, m.stipend, m.deadline, m.description]);
+  if (kind === 'competitions') return pool.query(`insert into ${table}(owner_id,title,organizer,category,prize,deadline,mode,description) values($1,$2,$3,$4,$5,$6,$7,$8) returning *`, [user.id, m.title, m.organizer, m.category, m.prize, m.deadline, m.mode, m.description]);
+  if (kind === 'posts') return pool.query(`insert into ${table}(owner_id,title,community,body) values($1,$2,$3,$4) returning *`, [user.id, m.title, m.community, m.body]);
+  if (kind === 'startups') return pool.query(`insert into ${table}(owner_id,name,founder,category,stage,description,looking_for) values($1,$2,$3,$4,$5,$6,$7) returning *`, [user.id, m.name, m.founder, m.category, m.stage, m.description, m.looking_for]);
+  return pool.query(`insert into ${table}(owner_id,type,category,amount,note,date) values($1,$2,$3,$4,$5,$6) returning *`, [user.id, m.type, m.category, m.amount, m.note, m.date]);
+}
+async function owns(kind, id, user) {
+  const table = definitions[kind].table;
+  const { rows } = await pool.query(`select owner_id from public.${table} where id=$1`, [id]);
+  return rows[0] && (rows[0].owner_id === user.id || (user.role === 'admin' && ['opportunities', 'competitions', 'posts'].includes(kind)));
+}
+
+app.get('/api/config', (req, res) => {
+  const { siteKey, secretKey } = recaptchaKeys(req.hostname);
+  res.json({ recaptchaSiteKey: siteKey, recaptchaConfigured: Boolean(siteKey && secretKey) });
+});
+app.get('/api/auth/me', asyncRoute(async (req, res) => {
+  const user = await currentUser(req);
+  res.json({ user: user ? publicUser(user) : null });
+}));
+app.post('/api/auth/register', asyncRoute(async (req, res) => {
+  const body = req.body, basic = validate(body, ['name', 'email', 'password', 'college', 'course']);
+  if (basic) return res.status(400).json({ error: basic });
+  if (!emailOk(body.email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (String(body.password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+  if (!await verifyRecaptcha(body.captchaToken, req.ip, req.hostname)) return res.status(400).json({ error: 'reCAPTCHA verification failed.' });
+  const passwordHash = await bcrypt.hash(body.password, 12);
+  try {
+    const { rows } = await pool.query(`insert into public.users(name,email,password_hash,college,course,city) values($1,lower($2),$3,$4,$5,$6) returning id,name,email,role,college,course,city,bio,skills`, [clean(body.name), clean(body.email), passwordHash, clean(body.college), clean(body.course), clean(body.city) || '']);
+    const user = rows[0];
+    req.session.userId = user.id;
+    await sendWelcomeEmail(user);
+    res.status(201).json({ user });
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'An account with this email already exists.' });
+    throw e;
+  }
+}));
+app.post('/api/auth/login', asyncRoute(async (req, res) => {
+  const body = req.body, basic = validate(body, ['email', 'password', 'captchaToken']);
+  if (basic) return res.status(400).json({ error: basic });
+  if (!await verifyRecaptcha(body.captchaToken, req.ip, req.hostname)) return res.status(400).json({ error: 'reCAPTCHA verification failed.' });
+  const { rows } = await pool.query('select * from public.users where email=lower($1)', [clean(body.email)]);
+  const user = rows[0];
+  if (!user || !await bcrypt.compare(body.password, user.password_hash)) return res.status(401).json({ error: 'Incorrect email or password.' });
+  req.session.userId = user.id;
+  res.json({ user: publicUser(user) });
+}));
+app.post('/api/auth/logout', (req, res) => req.session.destroy(error => {
+  if (error) return res.status(500).json({ error: 'Could not log out.' });
+  res.clearCookie('connect.sid');
+  res.json({ ok: true });
+}));
+
+app.use('/api', requireAuth);
+app.get('/api/summary', asyncRoute(async (req, res) => {
+  const kinds = ['gigs', 'products', 'tutors', 'transactions', 'opportunities', 'competitions', 'posts', 'startups'];
+  const queries = await Promise.all(kinds.map(k => pool.query(`select count(*)::int as count from public.${definitions[k].table}${k === 'transactions' ? ' where owner_id=$1' : ''}`, k === 'transactions' ? [req.user.id] : [])));
+  const counts = {};
+  kinds.forEach((k, i) => counts[k] = queries[i].rows[0].count);
+  res.json({ counts, user: publicUser(req.user) });
+}));
+app.get('/api/profile', asyncRoute(async (req, res) => res.json({ user: publicUser(req.user) })));
+app.put('/api/profile', asyncRoute(async (req, res) => {
+  const body = req.body, basic = validate(body, ['name', 'college', 'course']);
+  if (basic) return res.status(400).json({ error: basic });
+  const { rows } = await pool.query('update public.users set name=$1,college=$2,course=$3,city=$4,bio=$5,skills=$6,updated_at=now() where id=$7 returning id,name,email,role,college,course,city,bio,skills', [clean(body.name), clean(body.college), clean(body.course), clean(body.city) || '', clean(body.bio) || '', clean(body.skills) || '', req.user.id]);
+  res.json({ user: rows[0] });
+}));
+app.get('/api/profile-versions', asyncRoute(async (req, res) => {
+  const { rows } = await pool.query('select id,title,content,created_at as "createdAt" from public.profile_versions where user_id=$1 order by created_at desc', [req.user.id]);
+  res.json({ items: rows });
+}));
+app.post('/api/profile-versions', asyncRoute(async (req, res) => {
+  const basic = validate(req.body, ['title', 'content']);
+  if (basic) return res.status(400).json({ error: basic });
+  const { rows } = await pool.query('insert into public.profile_versions(user_id,title,content) values($1,$2,$3) returning id,title,content,created_at as "createdAt"', [req.user.id, clean(req.body.title), clean(req.body.content)]);
+  res.status(201).json({ item: rows[0] });
+}));
+
+for (const [kind, definition] of Object.entries(definitions)) {
+  app.get(`/api/${kind}`, asyncRoute(async (req, res) => res.json({ items: await readCollection(kind, req.user) })));
+  app.post(`/api/${kind}`, asyncRoute(async (req, res) => {
+    const error = validateCollection(kind, req.body);
+    if (error) return res.status(400).json({ error });
+    const { rows } = await insertCollection(kind, req.body, req.user);
+    res.status(201).json({ item: rows[0] });
+  }));
+  app.put(`/api/${kind}/:id`, asyncRoute(async (req, res) => {
+    if (!await owns(kind, req.params.id, req.user)) return res.status(403).json({ error: 'You do not have permission to edit this record.' });
+    const error = validateCollection(kind, req.body);
+    if (error) return res.status(400).json({ error });
+    const m = mapBody(kind, req.body);
+    const allowed = definition.fields.map(f => f === 'lookingFor' ? 'looking_for' : f);
+    const values = allowed.map(key => m[key]);
+    const assignments = allowed.map((key, index) => `${key}=$${index + 1}`).join(',');
+    values.push(req.params.id);
+    const { rows } = await pool.query(`update public.${definition.table} set ${assignments},updated_at=now() where id=$${values.length} returning *`, values);
+    res.json({ item: rows[0] });
+  }));
+  app.delete(`/api/${kind}/:id`, asyncRoute(async (req, res) => {
+    if (!await owns(kind, req.params.id, req.user)) return res.status(403).json({ error: 'You do not have permission to delete this record.' });
+    await pool.query(`delete from public.${definition.table} where id=$1`, [req.params.id]);
+    res.json({ ok: true });
+  }));
+}
+app.post('/api/actions', asyncRoute(async (req, res) => {
+  const body = req.body, basic = validate(body, ['type', 'targetId', 'message', 'detail']);
+  if (basic) return res.status(400).json({ error: basic });
+  const table = { proposal: 'proposals', enquiry: 'enquiries', request: 'tutoring_requests' }[body.type];
+  if (!table) return res.status(400).json({ error: 'Action type is invalid.' });
+  const { rows } = await pool.query(`insert into public.${table}(user_id,target_id,message,detail) values($1,$2,$3,$4) returning *`, [req.user.id, body.targetId, clean(body.message), clean(body.detail)]);
+  res.status(201).json({ item: rows[0] });
+}));
+
+app.use(express.static(publicDir));
+app.use((error, req, res, next) => {
+  console.error(error);
+  if (res.headersSent) return next(error);
+  res.status(500).json({ error: 'Unexpected server error.' });
+});
+app.listen(PORT, () => console.log(`OnlyStudents running at http://localhost:${PORT}`));
