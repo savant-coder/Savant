@@ -66,7 +66,7 @@ function exportCsv(rows) {
   const quote = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const csv = [header, ...rows.map(r => [r.date, r.type, r.category, r.amount, r.note])].map(r => r.map(quote).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: `onlystudents-transactions-${V.todayISO()}.csv` });
+  const a = Object.assign(document.createElement('a'), { href: url, download: `savant-transactions-${V.todayISO()}.csv` });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   toast(`Exported ${plural(rows.length, 'transaction')}.`);
@@ -124,7 +124,7 @@ export async function renderMoney({ el, isCurrent }) {
       </div>`;
     $('#bar', el).innerHTML = barChart({
       labels: insights.months.map(m => m.label),
-      series: [{ name: 'Income', color: '#18a57a', values: insights.months.map(m => m.income) }, { name: 'Expenses', color: '#e0457b', values: insights.months.map(m => m.expense) }]
+      series: [{ name: 'Income', color: '#739FC4', values: insights.months.map(m => m.income) }, { name: 'Expenses', color: '#9B5442', values: insights.months.map(m => m.expense) }]
     });
     $('#tx-q', el).addEventListener('input', e => { view.q = e.target.value; drawTable(); });
     drawTable();

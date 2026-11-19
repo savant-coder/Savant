@@ -61,7 +61,7 @@ function renderShell() {
   const u = state.user;
   $('#app').innerHTML = `<div class="shell">
     <aside class="sidebar" id="sidebar" aria-label="Main navigation">
-      <div class="brand"><span class="brand-mark">O</span>OnlyStudents</div>
+      <div class="brand"><span class="brand-mark">S</span>Savant</div>
       <nav class="nav" id="nav"></nav>
       <div class="sidebar-foot">
         <div class="user-chip">
@@ -135,7 +135,7 @@ async function renderRoute() {
     await page({ el: node, navigate, refreshBadges, isCurrent: () => token === renderToken });
     if (token !== renderToken) return; // user navigated away while loading
     content.replaceChildren(node);
-    document.title = `${NAV.find(n => n.route === route)?.label || 'OnlyStudents'} · OnlyStudents`;
+    document.title = `${NAV.find(n => n.route === route)?.label || 'Savant'} · Savant`;
     window.scrollTo({ top: 0 });
   } catch (error) {
     if (token !== renderToken) return;

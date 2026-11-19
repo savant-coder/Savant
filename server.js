@@ -1,5 +1,5 @@
 /**
- * OnlyStudents server entry point.
+ * Savant server entry point.
  *
  * Wires together middleware and route modules:
  *   src/config.js          environment configuration
@@ -69,7 +69,7 @@ async function start() {
     }
   }
   app.listen(config.port, () => {
-    console.log(`OnlyStudents running at http://localhost:${config.port}`);
+    console.log(`Savant running at http://localhost:${config.port}`);
     console.log(`Email delivery: ${mailer.mailMode()}${mailer.mailMode() === 'console' ? ' (codes are printed here and shown on screen in development)' : ''}`);
   });
 }

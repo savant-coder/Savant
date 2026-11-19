@@ -12,7 +12,7 @@ if (!process.env.TEST_DATABASE_URL) {
   // Deliberately use a separate test database so this destructive suite cannot target DATABASE_URL.
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   process.env.NODE_ENV = 'test';
-  process.env.SESSION_SECRET ||= 'onlystudents-integration-test-secret-32-characters-min';
+  process.env.SESSION_SECRET ||= 'savant-integration-test-secret-32-characters-min';
   const { app, pool } = require('../server');
   const bcrypt = require('bcryptjs');
 

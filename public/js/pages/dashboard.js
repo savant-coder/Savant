@@ -75,7 +75,7 @@ export async function renderDashboard({ el }) {
     </div>
 
     <div class="card mt-lg">
-      <div class="card-head"><div><h3>Recent activity</h3><p>The latest from students on OnlyStudents.</p></div></div>
+      <div class="card-head"><div><h3>Recent activity</h3><p>The latest from students on Savant.</p></div></div>
       <div class="list">${s.activity.length ? s.activity.map(a => `<a class="list-item" href="#/${kindRoute[a.kind]}" style="color:inherit;text-decoration:none">
         <span class="list-icon">${icon(kindIcon[a.kind])}</span>
         <div class="grow"><div class="title">${esc(a.title)}</div><div class="small muted">${esc(a.who)} added a ${esc(kindLabel[a.kind].toLowerCase())}</div></div>

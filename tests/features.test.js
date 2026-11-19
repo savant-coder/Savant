@@ -14,7 +14,7 @@ if (!process.env.TEST_DATABASE_URL) {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   process.env.NODE_ENV = 'test';
   process.env.CAPTCHA_TEST_BYPASS = 'true';
-  process.env.SESSION_SECRET ||= 'onlystudents-integration-test-secret-32-characters-min';
+  process.env.SESSION_SECRET ||= 'savant-integration-test-secret-32-characters-min';
   const id = crypto.randomUUID().slice(0, 8);
   const adminEmail = `admin-${id}@example.test`;
   process.env.ADMIN_EMAILS = adminEmail;

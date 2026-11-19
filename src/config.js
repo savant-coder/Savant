@@ -44,10 +44,10 @@ module.exports = {
   sessionSecret: process.env.SESSION_SECRET,
   autoMigrate: process.env.AUTO_MIGRATE !== 'false',
   adminEmails: (process.env.ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean),
-  appName: 'OnlyStudents',
+  appName: 'Savant',
   appUrl: (process.env.APP_URL || '').replace(/\/$/, ''),
   mail: {
-    from: process.env.MAIL_FROM || 'OnlyStudents <no-reply@onlystudents.local>',
+    from: process.env.MAIL_FROM || 'Savant <no-reply@savant.local>',
     smtpHost: process.env.SMTP_HOST || '',
     smtpPort: Number(process.env.SMTP_PORT || 587),
     smtpUser: process.env.SMTP_USER || '',

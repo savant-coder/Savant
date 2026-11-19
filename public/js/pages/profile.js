@@ -113,7 +113,7 @@ async function securityTab(root, reload) {
   const u = state.user;
   root.innerHTML = `<div class="grid grid-2">
     <div class="stack" style="gap:16px">
-      <div class="card"><div class="card-head"><div><h3>Sign-in details</h3><p>How you log in to OnlyStudents.</p></div></div>
+      <div class="card"><div class="card-head"><div><h3>Sign-in details</h3><p>How you log in to Savant.</p></div></div>
         <div class="list">
           <div class="list-item"><span class="list-icon">${icon('mail')}</span><div class="grow"><div class="title">${esc(u.email)}</div><div class="small muted">Login email</div></div>
             ${u.emailVerified ? `<span class="badge success">${icon('checkCircle', 'icon-sm')}Verified</span>` : '<span class="badge warning">Unverified</span>'}</div>

@@ -29,7 +29,7 @@ function themeButton() {
 function shell(card) {
   return `<main class="auth">
     <section class="auth-hero">
-      <div class="brand"><span class="brand-mark">O</span>OnlyStudents</div>
+      <div class="brand"><span class="brand-mark">S</span>Savant</div>
       <div>
         <h1>Your college years.<br><em>Your earning years.</em></h1>
         <p class="lead">Find paid gigs, sell what you don't need, teach what you know and track every rupee, all in one student workspace.</p>
@@ -57,7 +57,7 @@ export function renderAuth(view = 'login', data = {}) {
 /* ---------------------------------- Login ---------------------------------- */
 function login({ email = '' } = {}) {
   $('#app').innerHTML = shell(`
-    <h2>Welcome back</h2><p class="sub">Log in to your OnlyStudents workspace.</p>
+    <h2>Welcome back</h2><p class="sub">Log in to your Savant workspace.</p>
     <form id="login-form">
       <div class="form-error" role="alert"></div>
       ${renderFields(V.forms.login, { email })}
@@ -68,7 +68,7 @@ function login({ email = '' } = {}) {
       <div class="captcha-box" id="captcha"></div>
       <button class="btn btn-primary btn-block" type="submit">Log in</button>
     </form>
-    <p class="auth-switch">New to OnlyStudents? <button data-go="register">Create an account</button></p>`);
+    <p class="auth-switch">New to Savant? <button data-go="register">Create an account</button></p>`);
   const form = $('#login-form');
   const captcha = mountCaptcha($('#captcha'));
   bindForm(form, V.forms.login, {
@@ -101,7 +101,7 @@ function register(prefill = {}) {
       ${renderFields(pick(['name', 'email']), prefill)}
       <div class="form-grid">${renderFields(pick(['college', 'city']), prefill)}</div>
       ${renderFields(pick(['course', 'password', 'confirmPassword']), prefill)}
-      <label class="checkbox" style="margin:-2px 0 14px"><input type="checkbox" name="terms"> I agree to use OnlyStudents respectfully and honestly.</label>
+      <label class="checkbox" style="margin:-2px 0 14px"><input type="checkbox" name="terms"> I agree to use Savant respectfully and honestly.</label>
       <div class="captcha-box" id="captcha"></div>
       <button class="btn btn-primary btn-block" type="submit">Continue ${icon('arrowRight', 'icon-sm')}</button>
     </form>
@@ -237,7 +237,7 @@ function verify(data) {
     const restore = busy(button, 'Verifying…');
     try {
       const result = await post('/api/auth/verify-email', { email: data.email, code });
-      toast('Email verified. Welcome to OnlyStudents!');
+      toast('Email verified. Welcome to Savant!');
       onAuthenticated(result.user, null, true);
     } catch (error) {
       restore();

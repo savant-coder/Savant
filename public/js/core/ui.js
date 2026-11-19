@@ -69,6 +69,8 @@ export function openModal({ title, subtitle = '', body, wide = false, className 
   const el = backdrop.querySelector('.modal');
   onMount && onMount(el, close);
   requestAnimationFrame(() => {
+    // Do not steal focus if the user (or a test) already moved into the dialog.
+    if (el.contains(document.activeElement)) return;
     const target = el.querySelector('[autofocus]') || el.querySelector('input:not([type="hidden"]), textarea, select') || el.querySelector(FOCUSABLE);
     target && target.focus();
   });

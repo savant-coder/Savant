@@ -1,4 +1,4 @@
-# OnlyStudents
+# Savant
 
 A full-stack student platform: freelance gigs, a campus marketplace, tutoring, moderated internships and competitions, a discussion board, and a personal finance tracker. It is built with plain **HTML, CSS and JavaScript** on the front end and **Node.js + Express + PostgreSQL (Supabase)** on the back end.
 
@@ -17,9 +17,9 @@ The server applies `supabase/schema.sql` automatically on start-up. Every statem
 
 | Email | Role |
 |---|---|
-| aarav@demo.onlystudents.app | Admin, has finance data |
-| diya@demo.onlystudents.app | Student |
-| kabir@demo.onlystudents.app | Student (tutor) |
+| aarav@demo.savant.app | Admin, has finance data |
+| diya@demo.savant.app | Student |
+| kabir@demo.savant.app | Student (tutor) |
 
 To make any account an admin: `npm run make-admin -- someone@example.com`, or list emails in `ADMIN_EMAILS` before they sign up.
 

@@ -1,5 +1,5 @@
 /**
- * Shared validation rules for OnlyStudents.
+ * Shared validation rules for Savant.
  *
  * This single file is loaded by BOTH the browser (as a classic <script>) and the
  * Node server (via require). The browser uses it to give instant feedback while

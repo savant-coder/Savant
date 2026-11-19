@@ -1,6 +1,6 @@
 /**
  * Fill the database with realistic demo content for presentations.
- * Safe to run more than once: demo users (…@demo.onlystudents.app) are
+ * Safe to run more than once: demo users (…@demo.savant.app) are
  * removed and recreated, and nobody else's data is touched.
  *
  *   npm run seed
@@ -10,7 +10,7 @@
 const bcrypt = require('bcryptjs');
 const { pool, migrate } = require('../src/db');
 
-const DOMAIN = 'demo.onlystudents.app';
+const DOMAIN = 'demo.savant.app';
 const day = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 
 async function main() {

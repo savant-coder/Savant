@@ -5,7 +5,7 @@
  */
 import { esc, money, compactMoney } from './dom.js';
 
-export const PALETTE = ['#5546e8', '#18a57a', '#f08a3c', '#e0457b', '#2f8fd8', '#a259e6', '#c4a21a', '#6b7280'];
+export const PALETTE = ['#739FC4', '#9B5442', '#55775E', '#C49A6C', '#3A211C', '#B0D2ED', '#80685D', '#D08770'];
 
 /** Attach a floating tooltip to every element in `root` that has data-tip. */
 export function bindTooltips(root) {
