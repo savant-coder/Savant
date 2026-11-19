@@ -145,6 +145,7 @@ Savant uses a server-side Google OAuth 2.0 authorization-code flow. It keeps the
 1. In Google Cloud Console, select or create a project and configure the OAuth consent screen. Request only the OpenID Connect scopes `openid`, `email` and `profile`.
 2. Create an OAuth client ID with application type **Web application**.
 3. Add these **Authorized JavaScript origins**:
+   - `http://localhost`
    - `http://localhost:3000`
    - `https://savant-k9w4.onrender.com`
 4. Add these exact **Authorized redirect URIs**:
