@@ -123,7 +123,11 @@ if (!process.env.TEST_DATABASE_URL) {
       await createVerified(email);
       const login = await request('/api/auth/login', { email, password: 'Correct horse battery 42!', captchaToken: 'test-token' });
       assert.equal(login.status, 200);
-      assert.ok(login.headers.get('set-cookie'));
+      const cookie = login.headers.get('set-cookie');
+      assert.ok(cookie);
+      const base = await baseUrl;
+      const profile = await fetch(base + '/api/profile', { headers: { cookie: cookie.split(';')[0] } });
+      assert.equal(profile.status, 200, 'existing verified users keep normal authenticated access');
     } finally {
       await pool.query('delete from public.users where email=$1', [email]);
     }
