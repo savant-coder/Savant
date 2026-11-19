@@ -12,11 +12,38 @@ const session = require('express-session');
 const PgSession = require('connect-pg-simple')(session);
 const { Pool } = require('pg');
 const nodemailer = require('nodemailer');
+const crypto = require('node:crypto');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 const publicDir = path.join(__dirname, 'public');
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const otpIpWindows = new Map();
+let emailTransporter;
+function otpSecret() { return process.env.OTP_HASH_SECRET; }
+function hashOtp(email, otp) { return crypto.createHmac('sha256', otpSecret()).update(email.toLowerCase()+':'+otp).digest('hex'); }
+function safeEqual(left, right) { const a=Buffer.from(String(left||''),'hex'), b=Buffer.from(String(right||''),'hex'); return a.length===b.length&&crypto.timingSafeEqual(a,b); }
+function transporter() {
+  if (!process.env.EMAIL_USER || !process.env.EMAIL_APP_PASSWORD) return null;
+  if (!emailTransporter) emailTransporter=nodemailer.createTransport({host:'smtp.gmail.com',port:465,secure:true,auth:{user:process.env.EMAIL_USER,pass:process.env.EMAIL_APP_PASSWORD}});
+  return emailTransporter;
+}
+function otpRateLimit(req,res,next) {
+  const now=Date.now(),key=crypto.createHash('sha256').update(String(req.ip||'unknown')).digest('hex');
+  let entry=otpIpWindows.get(key);if(!entry||now-entry.startedAt>=3600000)entry={startedAt:now,count:0};entry.count++;otpIpWindows.set(key,entry);
+  if(entry.count>10)return res.status(429).json({error:'Too many verification requests. Please try again later.'});
+  if(otpIpWindows.size>10000)for(const [k,v] of otpIpWindows)if(now-v.startedAt>3600000)otpIpWindows.delete(k);
+  next();
+}
+async function sendVerificationEmail(email,otp) {
+  const transport=transporter();if(!transport)throw new Error('Email service is not configured.');
+  const htmlOtp=otp.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  try { await transport.sendMail({from:'Savant <'+process.env.EMAIL_USER+'>',to:email,subject:'Verify your Savant email',text:'Your Savant verification code is '+otp+'. It expires in 10 minutes. If you did not request this, ignore this email.',html:'<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033"><h1 style="color:#3157d5">Verify your Savant email</h1><p>Use this code to finish creating your Savant account:</p><p style="font-size:32px;font-weight:700;letter-spacing:8px;background:#f3f5fb;padding:18px;text-align:center;border-radius:10px">'+htmlOtp+'</p><p>This code expires in 10 minutes. If you did not request it, ignore this email.</p><p style="color:#667085">Savant</p></div>'}); }
+  catch { throw new Error('Verification email could not be delivered.'); }
+}
 
 // Google's published reCAPTCHA v2 test keys always pass verification. Restrict
 // their fallback to localhost so a production deployment cannot silently lose bot protection.
@@ -37,6 +64,7 @@ function recaptchaKeys(hostname) {
 
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required. Copy .env.example to .env and configure Supabase.');
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters.');
+if (!process.env.OTP_HASH_SECRET || process.env.OTP_HASH_SECRET.length < 32) throw new Error('OTP_HASH_SECRET must be at least 32 characters.');
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -65,12 +93,13 @@ const publicUser = user => ({ id: user.id, name: user.name, email: user.email, r
 
 async function currentUser(req) {
   if (!req.session.userId) return null;
-  const { rows } = await pool.query('select id,name,email,role,college,course,city,bio,skills from public.users where id=$1', [req.session.userId]);
+  const { rows } = await pool.query('select id,name,email,role,college,course,city,bio,skills,email_verified as "emailVerified" from public.users where id=$1', [req.session.userId]);
   return rows[0] || null;
 }
 async function requireAuth(req, res, next) {
   const user = await currentUser(req);
   if (!user) return res.status(401).json({ error: 'Please log in to continue.' });
+  if (!user.emailVerified) { req.session.destroy(() => {}); return res.status(403).json({ error: 'Please verify your email before continuing.' }); }
   req.user = user;
   next();
 }
@@ -110,26 +139,6 @@ async function verifyRecaptcha(token, remoteip, hostname) {
     console.error('reCAPTCHA verification request failed:', error.message);
     return false;
   }
-}
-function mailer() {
-  if (!process.env.SMTP_HOST) return null;
-  return nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: Number(process.env.SMTP_PORT) === 465,
-    auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined
-  });
-}
-async function sendWelcomeEmail(user) {
-  const message = {
-    from: process.env.MAIL_FROM || 'Savant <no-reply@example.com>',
-    to: user.email,
-    subject: 'Welcome to Savant',
-    text: `Hi ${user.name},\n\nYour Savant account has been created. You can now explore opportunities, publish listings and build your professional profile.\n`
-  };
-  const transport = mailer();
-  if (transport) await transport.sendMail(message);
-  else console.log(`[simulated-mail] ${message.to}: ${message.subject}`);
 }
 
 const definitions = {
@@ -195,35 +204,70 @@ app.get('/api/config', (req, res) => {
 });
 app.get('/api/auth/me', asyncRoute(async (req, res) => {
   const user = await currentUser(req);
+  if (user && !user.emailVerified) { await new Promise(resolve => req.session.destroy(() => resolve())); res.clearCookie('connect.sid'); return res.json({ user: null }); }
   res.json({ user: user ? publicUser(user) : null });
 }));
-app.post('/api/auth/register', asyncRoute(async (req, res) => {
-  const body = req.body, basic = validate(body, ['name', 'email', 'password', 'college', 'course']);
-  if (basic) return res.status(400).json({ error: basic });
-  if (!emailOk(body.email)) return res.status(400).json({ error: 'Enter a valid email address.' });
-  if (String(body.password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
-  if (!await verifyRecaptcha(body.captchaToken, req.ip, req.hostname)) return res.status(400).json({ error: 'reCAPTCHA verification failed.' });
-  const passwordHash = await bcrypt.hash(body.password, 12);
-  try {
-    const { rows } = await pool.query(`insert into public.users(name,email,password_hash,college,course,city) values($1,lower($2),$3,$4,$5,$6) returning id,name,email,role,college,course,city,bio,skills`, [clean(body.name), clean(body.email), passwordHash, clean(body.college), clean(body.course), clean(body.city) || '']);
-    const user = rows[0];
-    req.session.userId = user.id;
-    await sendWelcomeEmail(user);
-    res.status(201).json({ user });
-  } catch (e) {
-    if (e.code === '23505') return res.status(409).json({ error: 'An account with this email already exists.' });
-    throw e;
-  }
+async function issueOtpForUser(userId,email,client,enforceCooldown=true) {
+  const {rows}=await client.query('select id,email,email_verified,email_otp_last_sent_at from public.users where id=$1 for update',[userId]), user=rows[0];
+  if(!user||user.email_verified)return {send:false,throttled:false};
+  if(enforceCooldown&&user.email_otp_last_sent_at&&Date.now()-new Date(user.email_otp_last_sent_at).getTime()<OTP_COOLDOWN_MS)return {send:false,throttled:true};
+  const otp=String(crypto.randomInt(0,1000000)).padStart(6,'0');
+  await client.query("update public.users set email_otp_hash=$1,email_otp_expires_at=now()+interval '10 minutes',email_otp_attempts=0,email_otp_last_sent_at=now() where id=$2",[hashOtp(email,otp),userId]);
+  return {send:true,otp};
+}
+app.post('/api/auth/register',requireSameOrigin,otpRateLimit,asyncRoute(async(req,res)=>{
+  const body=req.body,basic=validate(body,['name','email','password','college','course']);
+  if(basic)return res.status(400).json({error:basic});
+  if(!emailOk(body.email))return res.status(400).json({error:'Enter a valid email address.'});
+  if(String(body.password).length<8)return res.status(400).json({error:'Password must be at least 8 characters.'});
+  if(!await verifyRecaptcha(body.captchaToken,req.ip,req.hostname))return res.status(400).json({error:'reCAPTCHA verification failed.'});
+  if(!transporter())return res.status(503).json({error:'Email verification is temporarily unavailable. Please try again later.'});
+  let client,user,issuance;const email=clean(body.email).toLowerCase(),passwordHash=await bcrypt.hash(body.password,12);
+  try{
+    client=await pool.connect();await client.query('begin');
+    const inserted=await client.query('insert into public.users(name,email,password_hash,college,course,city,email_verified) values($1,$2,$3,$4,$5,$6,false) on conflict(email) do nothing returning id,email',[clean(body.name),email,passwordHash,clean(body.college),clean(body.course),clean(body.city)||'']);
+    user=inserted.rows[0];
+    if(!user){const existing=await client.query('select id,email,email_verified from public.users where email=$1 for update',[email]);user=existing.rows[0];if(!user||user.email_verified){await client.query('commit');return res.status(202).json({message:'If this address can be registered, a verification email will be sent.'});}}
+    issuance=await issueOtpForUser(user.id,email,client);await client.query('commit');
+    if(issuance.send)await sendVerificationEmail(email,issuance.otp);
+    res.status(202).json({message:'If this address can be registered, a verification email will be sent.',email:issuance.send||issuance.throttled?email:undefined,resendAfterSeconds:issuance.throttled?60:undefined});
+  }catch(error){if(client)await client.query('rollback').catch(()=>{});if(error.code==='23505')return res.status(202).json({message:'If this address can be registered, a verification email will be sent.'});throw error}
+  finally{client?.release()}
 }));
-app.post('/api/auth/login', asyncRoute(async (req, res) => {
-  const body = req.body, basic = validate(body, ['email', 'password', 'captchaToken']);
-  if (basic) return res.status(400).json({ error: basic });
-  if (!await verifyRecaptcha(body.captchaToken, req.ip, req.hostname)) return res.status(400).json({ error: 'reCAPTCHA verification failed.' });
-  const { rows } = await pool.query('select * from public.users where email=lower($1)', [clean(body.email)]);
-  const user = rows[0];
-  if (!user || !await bcrypt.compare(body.password, user.password_hash)) return res.status(401).json({ error: 'Incorrect email or password.' });
-  req.session.userId = user.id;
-  res.json({ user: publicUser(user) });
+app.post('/api/auth/verify-email',requireSameOrigin,otpRateLimit,asyncRoute(async(req,res)=>{
+  const email=clean(req.body.email||'').toLowerCase(),otp=clean(req.body.otp||'');
+  if(!emailOk(email)||!/^\d{6}$/.test(otp))return res.status(400).json({error:'Enter the six-digit code sent to your email.'});
+  let client;try{
+    client=await pool.connect();await client.query('begin');
+    const {rows}=await client.query('select * from public.users where email=$1 for update',[email]),user=rows[0];
+    if(!user||user.email_verified||!user.email_otp_hash||!user.email_otp_expires_at||new Date(user.email_otp_expires_at)<=new Date()||user.email_otp_attempts>=OTP_MAX_ATTEMPTS){await client.query('commit');return res.status(400).json({error:'This code is invalid or expired. Request a new code and try again.'})}
+    if(!safeEqual(user.email_otp_hash,hashOtp(email,otp))){
+      const attempts=user.email_otp_attempts+1;
+      await client.query('update public.users set email_otp_attempts=$1,email_otp_hash=case when $1 >= $2 then null else email_otp_hash end,email_otp_expires_at=case when $1 >= $2 then null else email_otp_expires_at end where id=$3',[attempts,OTP_MAX_ATTEMPTS,user.id]);
+      await client.query('commit');return res.status(400).json({error:attempts>=OTP_MAX_ATTEMPTS?'Too many incorrect attempts. Request a new code.':'The code is incorrect. Please try again.'})
+    }
+    await client.query('update public.users set email_verified=true,email_otp_hash=null,email_otp_expires_at=null,email_otp_attempts=0,email_otp_last_sent_at=null where id=$1',[user.id]);await client.query('commit');
+    await new Promise((resolve,reject)=>req.session.regenerate(error=>error?reject(error):resolve()));req.session.userId=user.id;res.json({user:publicUser(user)});
+  }catch(error){if(client)await client.query('rollback').catch(()=>{});throw error}finally{client?.release()}
+}));
+app.post('/api/auth/resend-otp',requireSameOrigin,otpRateLimit,asyncRoute(async(req,res)=>{
+  const email=clean(req.body.email||'').toLowerCase();if(!emailOk(email))return res.status(202).json({message:'If this address has a pending verification, a new code will be sent.'});
+  let client,issuance;try{
+    client=await pool.connect();await client.query('begin');
+    const {rows}=await client.query('select id,email,email_verified from public.users where email=$1 for update',[email]);
+    if(!rows[0]||rows[0].email_verified){await client.query('commit');return res.status(202).json({message:'If this address has a pending verification, a new code will be sent.'})}
+    issuance=await issueOtpForUser(rows[0].id,email,client);await client.query('commit');
+    if(issuance.send)await sendVerificationEmail(email,issuance.otp);
+    res.status(202).json({message:'If this address has a pending verification, a new code will be sent.',resendAfterSeconds:60});
+  }catch(error){if(client)await client.query('rollback').catch(()=>{});throw error}finally{client?.release()}
+}));
+app.post('/api/auth/login',requireSameOrigin,asyncRoute(async(req,res)=>{
+  const body=req.body,basic=validate(body,['email','password','captchaToken']);if(basic)return res.status(400).json({error:basic});
+  if(!await verifyRecaptcha(body.captchaToken,req.ip,req.hostname))return res.status(400).json({error:'reCAPTCHA verification failed.'});
+  const {rows}=await pool.query('select * from public.users where email=lower($1)',[clean(body.email)]),user=rows[0];
+  if(!user||!await bcrypt.compare(body.password,user.password_hash))return res.status(401).json({error:'Incorrect email or password.'});
+  if(!user.email_verified)return res.status(403).json({error:'Please verify your email before logging in.'});
+  req.session.userId=user.id;res.json({user:publicUser(user)});
 }));
 app.post('/api/auth/logout', (req, res) => req.session.destroy(error => {
   if (error) return res.status(500).json({ error: 'Could not log out.' });
@@ -368,7 +412,9 @@ app.use((error, req, res, next) => {
   res.status(500).json({ error: 'Unexpected server error.' });
 });
 if (require.main === module) {
-  app.listen(PORT, () => console.log(`Savant running at http://localhost:${PORT}`));
+  app.listen(PORT, () => console.log(`Savant server listening on port ${PORT}`));
+  if (process.env.EMAIL_USER && process.env.EMAIL_APP_PASSWORD) transporter().verify().then(() => console.log('Gmail SMTP connection verified.')).catch(error => console.error('Gmail SMTP connection check failed:', error.code || 'connection error'));
+  else console.warn('Gmail SMTP is not configured; email verification cannot send email.');
 }
 
 module.exports = { app, pool };
