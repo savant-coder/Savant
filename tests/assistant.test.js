@@ -216,7 +216,7 @@ if (!process.env.TEST_DATABASE_URL) {
     assert.match((await tools.runTool(ctx, 'search_listings', { module: 'gigs', limit: 500 })).error, /at most 8/);
     assert.match((await tools.runTool({ user: { id: 'x' }, drafts: [] }, 'get_my_profile', {})).error, /Not signed in/);
     const ok = await tools.runTool(ctx, 'get_platform_guide', { topic: 'payments' });
-    assert.ok(ok.untrusted_data.guide.includes('does not verify'));
+    assert.ok(ok.untrusted_data.guide.includes('not checked by Savant'));
   });
 
   test('tools only expose the caller\'s own data', async () => {

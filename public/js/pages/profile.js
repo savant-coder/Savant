@@ -169,7 +169,7 @@ async function securityTab(root, reload) {
         <p class="tiny muted mt">Turn this off and only friends can start a new chat with you.</p></div>
       <div class="card" id="upi-card"><div class="card-head"><div><h3>Payment details</h3><p>Your UPI ID and QR code for getting paid on Savant.</p></div><a class="btn btn-sm" href="#/payments">${icon('wallet', 'icon-sm')}Manage</a></div>
         <p class="small" data-upi-status>Checking…</p>
-        <p class="tiny muted mt">${icon('lock', 'icon-sm')} Private. Never shown on your public profile. Only you, and the person paying you on an accepted Savant request, can see them.</p></div>
+        <p class="tiny muted mt">${icon('lock', 'icon-sm')} Private. Never shown on your public profile. Only you, and the person paying you on an accepted Savant request, can see them, once you are verified. Until then, payments to you are held in Savant escrow until the work is done.</p></div>
       <div class="card pad-lg"><div class="card-head"><div><h3>Change password</h3><p>Other devices are signed out after a change.</p></div></div>
         <form id="password-form"><div class="form-error" role="alert"></div>${renderFields(V.forms.changePassword)}
         <button class="btn btn-primary" type="submit">Update password</button></form></div>

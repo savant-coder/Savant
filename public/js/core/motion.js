@@ -74,25 +74,34 @@ export function startLoader() {
   const el = document.getElementById('preloader');
   if (!el) { document.documentElement.classList.add('is-ready'); return { track: p => p, finish: () => Promise.resolve() }; }
   const digitsEl = el.querySelector('.pl-digits');
-  // Three odometer columns (hundreds, tens, ones) of stacked 0-9 strips.
-  digitsEl.innerHTML = [0, 1, 2].map(i => `<span class="pl-col" data-col="${i}"><span class="pl-strip">${'0123456789'.split('').map(d => `<span>${d}</span>`).join('')}</span></span>`).join('');
+  // Three odometer columns (hundreds, tens, ones). Each strip is 0-9 plus a
+  // trailing 0 so a 9 -> 0 roll wraps seamlessly.
+  const DIGITS = '01234567890'.split('');
+  digitsEl.innerHTML = [0, 1, 2].map(i => `<span class="pl-col" data-col="${i}"><span class="pl-strip">${DIGITS.map(d => `<span>${d}</span>`).join('')}</span></span>`).join('');
   const cols = [...digitsEl.querySelectorAll('.pl-col')];
   const strips = cols.map(c => c.firstElementChild);
+  const bar = el.querySelector('.pl-bar i');
   let total = 1, done = 0;       // one implicit task: the minimum display time
   let shown = 0;
   const started = performance.now();
   // Long enough for the odometer digits to visibly roll through the numbers.
   const MIN_MS = reducedMotion() ? 0 : 2600;
 
+  // Continuous odometer: the ones column rolls smoothly with the value and the
+  // higher columns only turn while the column below passes from 9 to 0.
+  const place = (strip, pos) => { strip.style.transform = `translate3d(0, ${-(pos / DIGITS.length) * 100}%, 0)`; };
   const render = value => {
-    const v = Math.max(0, Math.min(100, Math.round(value)));
-    const h = Math.floor(v / 100), t = Math.floor(v / 10) % 10, o = v % 10;
-    cols[0].classList.toggle('hidden-col', h === 0);
-    cols[1].classList.toggle('hidden-col', h === 0 && t === 0);
-    strips[0].style.transform = `translate3d(0, ${-h * 10}%, 0)`;
-    strips[1].style.transform = `translate3d(0, ${-t * 10}%, 0)`;
-    strips[2].style.transform = `translate3d(0, ${-o * 10}%, 0)`;
-    el.querySelector('.pl-bar i').style.transform = `scaleX(${v / 100})`;
+    const v = Math.max(0, Math.min(100, value));
+    const ones = v % 10;
+    const carry = ones > 9 ? ones - 9 : 0;
+    const tens = (Math.floor(v / 10) % 10) + carry;
+    const hundreds = v >= 99 ? Math.min(1, v - 99) : 0;
+    cols[0].classList.toggle('hidden-col', v < 99.5);
+    cols[1].classList.toggle('hidden-col', v < 9.5);
+    place(strips[0], hundreds);
+    place(strips[1], v >= 100 ? 0 : tens);
+    place(strips[2], v >= 100 ? 0 : ones);
+    bar.style.transform = `scaleX(${v / 100})`;
   };
   render(0);
 
@@ -101,25 +110,33 @@ export function startLoader() {
   let finishing = false;
   let lastTick = performance.now();
   const tick = now => {
-    // Time-based easing: the count moves at the same speed even if the device is busy.
-    const dt = Math.min(0.25, (now - lastTick) / 1000);
+    const dt = Math.min(0.1, (now - lastTick) / 1000);
     lastTick = now;
-    const timeShare = Math.min(1, (now - started) / Math.max(1, MIN_MS));
-    // Real progress, with the minimum time counted as one task. Creep a little
-    // while waiting so the counter never looks frozen.
-    const target = ((done + timeShare) / (total + 1)) * 100;
-    shown += (target - shown) * (1 - Math.exp(-dt * 3.2)) + dt * 2.4;
-    if (shown > target) shown = target;
+    const elapsed = (now - started) / 1000;
+    // Where the counter should be: real progress, but never ahead of a steady
+    // time-based pace, and always drifting forward a little while waiting so it
+    // never looks frozen. It only reaches 100 once everything has finished.
+    const real = ((done + Math.min(1, (now - started) / Math.max(1, MIN_MS))) / (total + 1)) * 100;
+    const pace = 100 * (1 - Math.exp(-elapsed / Math.max(0.6, MIN_MS / 1000 / 2.2)));
+    const goal = finishing ? 100 : Math.min(95, Math.min(real, pace));
+    // Velocity-limited approach: no sudden jumps, no dead stops.
+    const gap = goal - shown;
+    if (gap > 0) {
+      const speed = Math.min(finishing ? 55 : 40, Math.max(finishing ? 28 : 6, gap * 2));
+      shown = Math.min(goal, shown + speed * dt);
+    } else if (!finishing) {
+      // Still waiting on the server: keep creeping, slower the closer it gets to 95.
+      shown += Math.max(0, 95 - shown) * 0.12 * dt;
+    }
     render(shown);
-    if (finishing && shown >= 99.5) {
-      render(100);
+    if (finishing && shown >= 100) {
       // At 100 the curtain goes quickly: no lingering on the final number.
       setTimeout(() => {
         document.documentElement.classList.add('is-ready');
         el.classList.add('done');
         setTimeout(() => el.remove(), 700);
         resolveFinish();
-      }, 90);
+      }, 120);
       return;
     }
     requestAnimationFrame(tick);

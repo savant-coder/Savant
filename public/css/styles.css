@@ -872,10 +872,10 @@ a:hover > .roll::after, button:hover > .roll::after, a:hover .roll::after { tran
 #preloader .pl-digits { display: flex; font-family: var(--font-display); font-weight: 500; font-size: clamp(120px, 22vw, 340px); line-height: .78; height: .78em; letter-spacing: -.06em; overflow: hidden; font-variant-numeric: tabular-nums; transition: transform .9s var(--ease), opacity .6s; }
 #preloader .pl-col { display: block; width: .62em; height: .78em; overflow: hidden; transition: width .5s var(--ease); }
 #preloader .pl-col.hidden-col { width: 0; }
-#preloader .pl-strip { display: flex; flex-direction: column; transition: transform .55s var(--ease); }
+#preloader .pl-strip { display: flex; flex-direction: column; will-change: transform; }
 #preloader .pl-strip span { height: .78em; line-height: .78; text-align: center; }
 #preloader .pl-bar { height: 2px; margin-top: clamp(14px, 2vw, 28px); background: rgba(240, 241, 250, .14); }
-#preloader .pl-bar i { display: block; height: 100%; background: var(--lime); transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s linear; }
+#preloader .pl-bar i { display: block; height: 100%; background: var(--lime); transform-origin: 0 50%; transform: scaleX(0); }
 /* When loading completes the black becomes transparent so the page shows through, then the digits drop away. */
 #preloader.done { background: transparent; pointer-events: none; }
 #preloader.done .pl-digits { transform: translate3d(0, 110%, 0); transition-delay: .15s; }
@@ -1284,7 +1284,7 @@ html[data-bg="page"] #bg3d { opacity: .55; }
 #preloader { transition: background-color .45s var(--ease); }
 #preloader.done .pl-digits { transform: translate3d(0, 110%, 0); transition: transform .45s cubic-bezier(.7, 0, .84, 0), opacity .3s; transition-delay: 0s; }
 #preloader.done .pl-top, #preloader.done .pl-bar { transition: opacity .2s; }
-#preloader .pl-strip { transition: transform .42s cubic-bezier(.65, 0, .35, 1); }
+#preloader .pl-strip { transition: none; }
 /* Crisper type: Geist with tighter optical settings */
 body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-feature-settings: "ss01", "cv11"; }
 h1 { letter-spacing: -.05em; font-weight: 600; }

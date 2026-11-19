@@ -26,6 +26,9 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(securityHeaders);
+// Razorpay webhooks need the raw body for signature checks, and come from Razorpay (not this site),
+// so they are handled before JSON parsing and the same-origin check. The signature is the authentication.
+app.post('/api/payments/razorpay/webhook', express.raw({ type: '*/*', limit: '256kb' }), (req, res) => require('./src/routes/gateway').webhook(req, res));
 app.use(express.json({ limit: '200kb' }));
 app.use(session({
   store: new PgSession({ pool, tableName: 'session', createTableIfMissing: false }),
@@ -65,6 +68,7 @@ app.use('/api', requireAuth);
 app.use('/api', require('./src/routes/media').router);
 app.use('/api', require('./src/routes/social').router);
 app.use('/api', require('./src/routes/account'));
+app.use('/api', require('./src/routes/gateway'));
 app.use('/api', require('./src/routes/payments-complaints'));
 app.use('/api', require('./src/routes/assistant'));
 app.use('/api', require('./src/routes/features'));
@@ -95,6 +99,8 @@ async function start() {
   app.listen(config.port, () => {
     console.log(`Savant running at http://localhost:${config.port}`);
     console.log(`Email delivery mode: ${mailer.mailMode()}`);
+    const rzp = require('./src/services/razorpay');
+    console.log(rzp.enabled() ? `Razorpay: enabled (${rzp.isLive() ? 'LIVE' : 'test'} mode)${process.env.RAZORPAY_WEBHOOK_SECRET ? '' : ', RAZORPAY_WEBHOOK_SECRET missing (webhooks rejected)'}.` : 'Razorpay: disabled (set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET). Direct UPI remains available.');
     const aiStatus = require('./src/services/ai/provider').status();
     console.log(aiStatus.available
       ? `Savant AI: enabled (provider ${aiStatus.provider}, model ${aiStatus.model}).`

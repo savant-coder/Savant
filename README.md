@@ -221,3 +221,20 @@ Savant AI is a signed-in assistant available as a floating widget on every app p
 **Database.** Three new tables, `ai_conversations`, `ai_messages` and `ai_pending_actions` (cascading deletes, indexes, RLS enabled). They are in `supabase/migrations/20261120_savant_ai.sql` and appended to `supabase/schema.sql`, so the existing startup migration creates them. The migration is additive (`create ... if not exists`) and drops nothing.
 
 **Tests.** `tests/assistant.test.js` (integration, mocked model) and `tests/ai-gemini.test.js` (real SDK with stubbed `fetch`). No test calls the real Gemini API.
+
+## Online payments and escrow (Razorpay)
+
+Accepted gigs, Campus Bazaar enquiries and tutoring requests can be paid online from **Payments & Support** with Razorpay Checkout (UPI, cards, netbanking). The server sets the amount (the accepted bid or offer if it is a number, otherwise the listing price), creates a Razorpay order, and only marks a payment as paid after the Checkout signature is verified **and** Razorpay confirms the payment is captured for that order and amount. A signed webhook does the same in case the browser closes mid-payment.
+
+**Escrow rule.** If the person being paid is verified (admin blue tick or a college email), they are paid as soon as the payment is captured. Otherwise Savant holds the money until the payer presses **Work done · release**, which also marks the request complete. Payees cannot release their own money. If something goes wrong either side can dispute; an admin can then release or refund it (Payments & Support, admin section). Direct UPI details are shown only for verified payees, so escrow cannot be bypassed. If Razorpay is not configured, the old direct-UPI flow is used for everyone.
+
+**Payouts.** Payouts use [Razorpay Route](https://razorpay.com/docs/payments/route/): each payee needs a Route *linked account* (created in the Razorpay Dashboard after their KYC), and an admin pastes its `acc_…` id against the payee in the admin section. With a linked account, escrowed money is reserved as an on-hold transfer and released on confirmation. Without one, released money stays in Savant's Razorpay balance and shows as "manual payout needed" until an admin pays it out and marks it paid. Route must be enabled on the Razorpay account.
+
+**Setup.**
+1. Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` on the server (test keys first). The key id is public; the secret never leaves the server.
+2. In the Razorpay Dashboard add a webhook to `https://<your-site>/api/payments/razorpay/webhook` with the events `payment.captured`, `payment.failed` and `order.paid`, choose a secret, and set it as `RAZORPAY_WEBHOOK_SECRET`.
+3. Enable Route and create linked accounts for payees.
+
+**Database.** `gateway_payments`, `razorpay_events` and `payment_profiles.razorpay_account_id`, in `supabase/migrations/20261121_razorpay_escrow.sql` (also appended to `schema.sql`; additive and idempotent).
+
+**Tests.** `tests/razorpay.test.js` runs the full flow against a simulated Razorpay API with test-only keys.

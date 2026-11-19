@@ -76,8 +76,8 @@ function validate(schema, value, path = 'args') {
 const GUIDES = {
   overview: 'Savant is a student platform. Gig Exchange: post or apply for paid freelance projects. Campus Bazaar: buy and sell second-hand items. Tutor Exchange: offer or request tutoring. Opportunity Radar: internships, research and fellowships (admin-approved). Competition Arena: hackathons and contests (admin-approved). Startup Central: student startups looking for people. The Commons: discussion forum with upvotes and comments. Money Matters: private income/expense tracker with a monthly budget. Inbox: requests you sent and received. Messages: direct messages. Saved: bookmarked listings. Profile & Security: your profile, password, privacy. Payments & Support: payment arrangements, your private UPI details, and complaints.',
   requests: 'To apply or enquire, open a listing and press its request button (Apply, Enquire, Request a session). Some listings require a CV and skills. The owner sees it in Inbox > Received and can Accept or Decline (with an optional reason). The sender can Withdraw while it is Pending. Accepting opens a chat thread between the two people, and for gigs, bazaar items and tutoring it also creates a payment arrangement. Either person can mark an accepted request Completed, after which both can leave a review.',
-  payments: 'Payments on Savant are arranged directly between students over UPI; Savant does not hold money and does not verify bank transfers. After a gig, bazaar or tutoring request is accepted, a payment arrangement appears in Payments & Support. Who pays: for gigs the poster pays the freelancer; for bazaar items and tutoring the requester pays the owner. Only the payer can see the recipient\'s UPI ID and QR code, and only for that accepted arrangement. Steps: 1) the payer opens the arrangement and pays using the recipient\'s UPI ID or QR in their own UPI app; 2) the payer presses "I reported payment" (status Payment Reported); 3) only the recipient can press "Confirm received" (status Payment Received) after checking their own bank or UPI app; 4) either side can mark it Disputed and raise a complaint. A "Payment Reported" status is only the payer\'s statement, not proof of payment. Never share your UPI PIN, OTPs, passwords or card details with anyone, including Savant AI.',
-  upi_details: 'You can add your UPI ID and a QR code image under Payments & Support > Your payment details. They are private: only you can see them, plus the person who must pay you on an accepted Savant request. They are never shown on your public profile, in search or to other students. You can change or remove them at any time.',
+  payments: 'After a gig, bazaar or tutoring request is accepted, a payment arrangement appears in Payments & Support. Who pays: for gigs the poster pays the freelancer; for bazaar items and tutoring the requester pays the owner. The amount is the accepted bid or offer, or the listing price. Paying online: the payer presses "Pay online" and pays through Razorpay (UPI, cards, netbanking); Razorpay confirms the payment, so it is marked paid automatically. Escrow: if the person being paid is not verified yet (no blue tick or college email), Savant holds the money until the payer presses "Work done, release". Verified people are paid straight away. If there is a problem, either side can press Dispute and raise a complaint; Savant admins can then release or refund held money. Direct UPI: only offered when the recipient is verified (or when online payments are switched off); the payer sees the UPI ID or QR, pays in their own UPI app and presses "I paid by UPI", and only the recipient can press "Confirm received" after checking their bank. Direct UPI payments are not checked by Savant. Never share your UPI PIN, OTPs, passwords or card details with anyone, including Savant AI.',
+  upi_details: 'You can add your UPI ID and a QR code image under Payments & Support (Profile & Security shows whether they are set). They are private: only you can see them, plus the person who must pay you on an accepted Savant request, and only once you are verified (otherwise payments to you go through Savant escrow). They are never shown on your public profile, in search or to other students.',
   complaints: 'Complaints go to the Savant team. Categories: Payment, User behavior, Listing or request, Account, Technical issue, Other. You can file one in Payments & Support, or ask Savant AI to draft it for you; Savant AI will show a summary and you must press Confirm before anything is submitted. Each complaint gets a reference like SV-XXXXXXXXXX and moves through Submitted, Under Review, Resolved or Rejected. You can track yours in Payments & Support.',
   profile_privacy: 'Profile & Security lets you edit your name, username, college, course, city, bio and skills, add experience and education, upload a photo and CVs, change your password, see your security log and delete your account. Privacy: you can turn off direct messages from people you have not worked with. Other students see your public profile (no email). Your email is only shown to someone once you accept their request or they accept yours.',
   messages_friends: 'Messages: start a chat with a student by their @username (unless they disabled messages from strangers), or from an accepted request. You can block people. Friends: send a friend request from someone\'s profile; they accept it under the Friends badge.',
@@ -227,10 +227,19 @@ const TOOLS = [
       const { rows } = await pool.query(`select a.kind, a.status, a.created_at, a.updated_at,
           case when a.payer_id=$1 then 'payer' else 'recipient' end as role,
           case when a.payer_id=$1 then payee.name else payer.name end as other_person,
-          exists(select 1 from public.payment_profiles p where p.user_id=a.payee_id and (p.upi_id is not null or p.qr_bytes is not null)) as recipient_added_details
+          exists(select 1 from public.payment_profiles p where p.user_id=a.payee_id and (p.upi_id is not null or p.qr_bytes is not null)) as recipient_added_details,
+          (select g.status from public.gateway_payments g where g.arrangement_id=a.id and g.status not in ('created','failed') order by g.created_at desc limit 1) as online_status
         from public.payment_arrangements a join public.users payer on payer.id=a.payer_id join public.users payee on payee.id=a.payee_id
         where (a.payer_id=$1 or a.payee_id=$1)${extra} order by a.updated_at desc limit 15`, params);
+      const ONLINE = {
+        held: r => r.role === 'payer' ? 'Paid online and held in Savant escrow. Press "Work done, release" in Payments & Support once the work is done, or Dispute if something is wrong.' : 'Paid online and held in Savant escrow until the payer confirms the work is done.',
+        released: () => 'Paid online through Razorpay and sent to the recipient.',
+        release_pending: () => 'Paid online and released; Savant is processing the payout to the recipient.',
+        paid_out: () => 'Paid online; Savant has paid out the recipient.',
+        refunded: () => 'Paid online and refunded to the payer by Savant.'
+      };
       const next = r => {
+        if (r.online_status && ONLINE[r.online_status]) return ONLINE[r.online_status](r);
         if (r.status === 'Awaiting Payment') return r.role === 'payer'
           ? (r.recipient_added_details ? 'Open Payments & Support and press "View private payment details" to see the recipient\'s UPI ID or QR, pay in your UPI app, then press "I reported payment".' : 'The recipient has not added UPI details yet. Ask them in Messages to add them.')
           : 'Waiting for the payer to pay and report it.';
@@ -242,8 +251,8 @@ const TOOLS = [
       };
       return {
         open_in_app: '#/payments', count: rows.length,
-        arrangements: rows.map(r => ({ module: MODULES[r.kind] ? MODULES[r.kind].label : r.kind, role: r.role, other_person: r.other_person, status: r.status, updated_at: r.updated_at, next_step: next(r) })),
-        note: 'Statuses are reported by the two students. Savant does not verify bank transfers.'
+        arrangements: rows.map(r => ({ module: MODULES[r.kind] ? MODULES[r.kind].label : r.kind, role: r.role, other_person: r.other_person, status: r.status, paid_online: r.online_status || 'no', updated_at: r.updated_at, next_step: next(r) })),
+        note: 'Online (Razorpay) payments are confirmed by the gateway. Direct UPI statuses are reported by the two students and are not checked by Savant.'
       };
     }
   },
