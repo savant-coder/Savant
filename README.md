@@ -135,3 +135,38 @@ TEST_DATABASE_URL=postgresql://... npm test
 ```
 
 `tests/features.test.js` covers sign-up with email codes, CAPTCHA rejection, login lockout, password reset, CRUD and permissions for all eight modules, server-side validation, requests and inbox, votes, comments, bookmarks, search, admin moderation, profile and password changes, and the CSRF and CSP headers. `tests/account-deletion.test.js` covers account deletion. CAPTCHA is bypassed only inside the test process (`NODE_ENV=test`).
+
+## Google sign-in
+
+Savant uses a server-side Google OAuth 2.0 authorization-code flow. It keeps the existing Express session, PostgreSQL user records, password login, CAPTCHA, email OTP and lockout behavior. OAuth state, nonce and PKCE verifier are bound to the PostgreSQL-backed session. Existing accounts are never linked solely because their email matches: sign in to Savant and use **Profile & Security → Security → Link Google**, confirming your current Savant password.
+
+### Google Cloud setup
+
+1. In Google Cloud Console, select or create a project and configure the OAuth consent screen. Request only the OpenID Connect scopes `openid`, `email` and `profile`.
+2. Create an OAuth client ID with application type **Web application**.
+3. Add these **Authorized JavaScript origins**:
+   - `http://localhost`
+   - `http://localhost:3000`
+   - `https://savant-k9w4.onrender.com`
+4. Add these exact **Authorized redirect URIs**:
+   - `http://localhost:3000/api/auth/google/callback`
+   - `https://savant-k9w4.onrender.com/api/auth/google/callback`
+5. Copy the client ID and client secret into the environment of the server only. Do not put the secret in HTML or browser JavaScript.
+
+For another local port or a custom production domain, register that exact origin and callback URL in Google Cloud and set the matching redirect URI in the server environment. Google compares callback URIs exactly, including scheme, hostname, port and path.
+
+### Environment variables
+
+Set these values locally in `.env` and in Render's service environment:
+
+- `GOOGLE_CLIENT_ID`: the OAuth web client ID.
+- `GOOGLE_CLIENT_SECRET`: the OAuth web client secret (server-only).
+- `GOOGLE_REDIRECT_URI`: exact callback URL. Use `http://localhost:3000/api/auth/google/callback` locally and `https://savant-k9w4.onrender.com/api/auth/google/callback` on Render.
+
+The `.env.example` values are placeholders, not credentials.
+
+### Database migration
+
+Before deploying the feature, apply `supabase/migrations/20261119_google_oauth.sql` to the Savant PostgreSQL database. It adds a nullable `users.google_sub` and a unique partial index, preserving existing account rows and allowing only one Savant account per Google identity. It does not change passwords, profiles, sessions or existing users. The migration is idempotent. The same change is included in `supabase/schema.sql` for fresh installs and automatic schema migration. Do not run this migration against production until the release is approved.
+
+Google creates new Savant accounts only when the returned email is not already used. Google-verified Gmail and hosted Google Workspace addresses with a matching `hd` claim can complete registration without Savant email OTP. Other domains, and any Google identity whose email is not verified, receive the existing Savant verification code before an account is created. Google access and refresh tokens are not stored.
