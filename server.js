@@ -27,7 +27,7 @@ function hashOtp(email, otp) { return crypto.createHmac('sha256', otpSecret()).u
 function safeEqual(left, right) { const a=Buffer.from(String(left||''),'hex'), b=Buffer.from(String(right||''),'hex'); return a.length===b.length&&crypto.timingSafeEqual(a,b); }
 function transporter() {
   if (!process.env.EMAIL_USER || !process.env.EMAIL_APP_PASSWORD) return null;
-  if (!emailTransporter) emailTransporter=nodemailer.createTransport({host:'smtp.gmail.com',port:465,secure:true,auth:{user:process.env.EMAIL_USER,pass:process.env.EMAIL_APP_PASSWORD}});
+  if (!emailTransporter) emailTransporter=nodemailer.createTransport({host:'smtp.gmail.com',port:465,secure:true,auth:{user:process.env.EMAIL_USER,pass:process.env.EMAIL_APP_PASSWORD.replace(/\s/g,'')}});
   return emailTransporter;
 }
 function otpRateLimit(req,res,next) {
