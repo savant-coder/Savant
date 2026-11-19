@@ -82,6 +82,12 @@ create table if not exists public.profile_versions (
   title text not null, content text not null, created_at timestamptz not null default now()
 );
 
+create table if not exists public.email_otp_rate_limits (
+  ip_hash text primary key,
+  window_started_at timestamptz not null,
+  request_count integer not null check (request_count >= 0)
+);
+
 create table if not exists public.session (
   sid varchar not null primary key,
   sess json not null,
@@ -110,6 +116,7 @@ alter table public.proposals enable row level security;
 alter table public.enquiries enable row level security;
 alter table public.tutoring_requests enable row level security;
 alter table public.profile_versions enable row level security;
+alter table public.email_otp_rate_limits enable row level security;
 
 -- The application server connects through DATABASE_URL and enforces ownership checks
 -- before every write. Keep the database role private; never expose DATABASE_URL.
