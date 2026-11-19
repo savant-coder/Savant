@@ -89,5 +89,5 @@ export function ring(percent, size = 86) {
   const r = 36, c = 2 * Math.PI * r;
   return `<div class="ring" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" viewBox="0 0 84 84">
     <circle r="${r}" cx="42" cy="42" fill="none" stroke="var(--surface-3)" stroke-width="8"/>
-    <circle r="${r}" cx="42" cy="42" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c * percent / 100} ${c}"/></svg><b>${percent}%</b></div>`;
+    <circle r="${r}" cx="42" cy="42" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c * percent / 100} ${c}"/></svg><b style="font-size:${Math.round(size * 0.21)}px">${percent}%</b></div>`;
 }

@@ -184,5 +184,26 @@ alter table public.post_votes enable row level security;
 alter table public.post_comments enable row level security;
 alter table public.bookmarks enable row level security;
 
+-- ---------------------------------------------------------------------------
+-- v3: photos. Images are stored in Postgres (already compressed to WebP/JPEG
+-- in the browser, max ~1.5 MB) so the app needs no separate file storage.
+-- ---------------------------------------------------------------------------
+create table if not exists public.media (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.users(id) on delete cascade,
+  mime text not null check (mime in ('image/webp','image/jpeg','image/png')),
+  bytes bytea not null,
+  size integer not null check (size > 0 and size <= 1600000),
+  width integer, height integer,
+  target_kind text,
+  target_id uuid,
+  position integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists media_target_idx on public.media(target_kind, target_id, position);
+create index if not exists media_owner_idx on public.media(owner_id, created_at desc);
+alter table public.users add column if not exists avatar_id uuid;
+alter table public.media enable row level security;
+
 -- The application server connects through DATABASE_URL and enforces ownership checks
 -- before every write. Keep the database role private; never expose DATABASE_URL.

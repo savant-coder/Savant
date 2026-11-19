@@ -60,30 +60,99 @@ export function revealWords(root = document, selector = '[data-reveal]') {
   });
 }
 
-/** Full-screen counter on the first visit of a session. Resolves when done. */
-export function preloader() {
-  let seen = false;
-  try { seen = sessionStorage.getItem('sv-loaded') === '1'; sessionStorage.setItem('sv-loaded', '1'); } catch { /* ignore */ }
-  if (seen || reducedMotion()) return Promise.resolve();
-  const el = document.createElement('div');
-  el.id = 'preloader';
-  el.setAttribute('aria-hidden', 'true');
-  el.innerHTML = '<div class="digits">0</div><div class="label eyebrow">Savant · loading your campus</div>';
-  document.body.append(el);
-  const digits = el.querySelector('.digits');
-  const start = performance.now();
-  const duration = 1100;
-  return new Promise(resolve => {
-    const tick = now => {
-      const t = Math.min(1, (now - start) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      digits.textContent = String(Math.round(eased * 100));
-      if (t < 1) return requestAnimationFrame(tick);
-      el.classList.add('done');
-      setTimeout(() => { el.remove(); }, 950);
-      resolve();
-    };
+/**
+ * Loader in the spirit of studio sites: a black screen with giant percentage
+ * digits that roll like an odometer. Progress follows real work (fonts, the
+ * 3D engine, the session check, the first rendered frame) registered with
+ * track(). When everything is in, the curtain lifts onto the page beneath.
+ *
+ *   const loader = startLoader();
+ *   loader.track(somePromise);
+ *   await loader.finish();
+ */
+export function startLoader() {
+  const el = document.getElementById('preloader');
+  if (!el) { document.documentElement.classList.add('is-ready'); return { track: p => p, finish: () => Promise.resolve() }; }
+  const digitsEl = el.querySelector('.pl-digits');
+  // Three odometer columns (hundreds, tens, ones) of stacked 0-9 strips.
+  digitsEl.innerHTML = [0, 1, 2].map(i => `<span class="pl-col" data-col="${i}"><span class="pl-strip">${'0123456789'.split('').map(d => `<span>${d}</span>`).join('')}</span></span>`).join('');
+  const cols = [...digitsEl.querySelectorAll('.pl-col')];
+  const strips = cols.map(c => c.firstElementChild);
+  let total = 1, done = 0;       // one implicit task: the minimum display time
+  let shown = 0;
+  const started = performance.now();
+  const MIN_MS = reducedMotion() ? 0 : 1400;
+
+  const render = value => {
+    const v = Math.max(0, Math.min(100, Math.round(value)));
+    const h = Math.floor(v / 100), t = Math.floor(v / 10) % 10, o = v % 10;
+    cols[0].classList.toggle('hidden-col', h === 0);
+    cols[1].classList.toggle('hidden-col', h === 0 && t === 0);
+    strips[0].style.transform = `translate3d(0, ${-h * 10}%, 0)`;
+    strips[1].style.transform = `translate3d(0, ${-t * 10}%, 0)`;
+    strips[2].style.transform = `translate3d(0, ${-o * 10}%, 0)`;
+    el.querySelector('.pl-bar i').style.transform = `scaleX(${v / 100})`;
+  };
+  render(0);
+
+  let resolveFinish;
+  const finished = new Promise(r => { resolveFinish = r; });
+  let finishing = false;
+  const tick = now => {
+    const timeShare = Math.min(1, (now - started) / Math.max(1, MIN_MS));
+    // Real progress, with the minimum time counted as one task. Creep a little
+    // while waiting so the counter never looks frozen.
+    const target = ((done + timeShare) / (total + 1)) * 100;
+    shown += (target - shown) * 0.12 + 0.05;
+    if (shown > target) shown = target;
+    render(shown);
+    if (finishing && shown >= 99.5) {
+      render(100);
+      setTimeout(() => {
+        document.documentElement.classList.add('is-ready');
+        el.classList.add('done');
+        setTimeout(() => el.remove(), 1300);
+        resolveFinish();
+      }, 180);
+      return;
+    }
     requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+
+  return {
+    track(promise) {
+      total += 1;
+      Promise.resolve(promise).catch(() => {}).finally(() => { done += 1; });
+      return promise;
+    },
+    finish() {
+      // Wait for the minimum time, then let the counter reach 100.
+      const wait = Math.max(0, MIN_MS - (performance.now() - started));
+      setTimeout(() => { done = total; finishing = true; }, wait);
+      return finished;
+    }
+  };
+}
+
+/**
+ * Curtain transition between screens: a blue panel sweeps up over the page,
+ * `swap()` renders the next screen underneath, then the panel continues off
+ * the top. Used when logging in and out.
+ */
+export function pageTransition(swap) {
+  if (reducedMotion()) { swap(); return Promise.resolve(); }
+  const el = document.createElement('div');
+  el.className = 'curtain';
+  el.innerHTML = '<span class="eyebrow">Savant</span>';
+  document.body.append(el);
+  return new Promise(resolve => {
+    requestAnimationFrame(() => el.classList.add('in'));
+    setTimeout(async () => {
+      await swap();
+      el.classList.add('out');
+      setTimeout(() => { el.remove(); resolve(); }, 750);
+    }, 650);
   });
 }
 

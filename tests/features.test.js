@@ -47,7 +47,7 @@ if (!process.env.TEST_DATABASE_URL) {
   /** Minimal cookie-keeping client. */
   function client() {
     let cookie = '';
-    return async function call(method, path, body) {
+    async function call(method, path, body) {
       const res = await fetch(base + path, {
         method,
         headers: { 'content-type': 'application/json', origin: base, ...(cookie ? { cookie } : {}) },
@@ -59,7 +59,17 @@ if (!process.env.TEST_DATABASE_URL) {
       try { data = await res.json(); } catch { /* empty */ }
       return { status: res.status, data };
     };
+    call.cookie = () => cookie;
+    return call;
   }
+
+  /** Upload raw bytes as an image with the given client's cookie. */
+  async function uploadRaw(call, bytes, type = 'image/webp') {
+    const res = await fetch(base + '/api/media', { method: 'POST', headers: { 'content-type': type, origin: base, cookie: call.cookie() }, body: bytes });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  }
+  // Smallest valid-looking WebP header (RIFF....WEBP) followed by filler bytes.
+  const fakeWebp = () => Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), Buffer.alloc(64, 7)]);
 
   async function signUp(call, email, name = 'Test Student') {
     created.push(email);
@@ -276,6 +286,49 @@ if (!process.env.TEST_DATABASE_URL) {
     const v = await student('POST', '/api/profile-versions', { title: 'Internship version', content: 'Focused on web development projects.' });
     assert.equal(v.status, 201);
     assert.equal((await student('DELETE', `/api/profile-versions/${v.data.item.id}`)).status, 200);
+  });
+
+  test('photos: type checks, attach, ownership, limits and cleanup', async () => {
+    const owner = client();
+    const other = client();
+    await signUp(owner, `photo-owner-${id}@example.test`, 'Photo Owner');
+    await signUp(other, `photo-other-${id}@example.test`, 'Photo Other');
+
+    const notImage = await uploadRaw(owner, Buffer.from('<script>alert(1)</script>'), 'image/png');
+    assert.equal(notImage.status, 415, 'non-image bytes are rejected even with an image content type');
+    const ids = [];
+    for (let i = 0; i < 6; i += 1) {
+      const up = await uploadRaw(owner, fakeWebp());
+      assert.equal(up.status, 201, JSON.stringify(up.data));
+      ids.push(up.data.id);
+    }
+    const product = { title: 'Photo test bicycle', category: 'Other', price: 2500, city: 'Pune', condition: 'Good', description: 'Blue city bike with a basket.' };
+    assert.equal((await owner('POST', '/api/products', { ...product, images: ids })).status, 400, 'max 5 photos');
+    const made = await owner('POST', '/api/products', { ...product, images: ids.slice(0, 3) });
+    assert.equal(made.status, 201, JSON.stringify(made.data));
+    assert.equal(made.data.item.images.length, 3);
+    assert.equal(made.data.item.images[0], `/api/media/${ids[0]}`);
+
+    const stolen = await other('POST', '/api/products', { ...product, images: [ids[3]] });
+    assert.equal(stolen.status, 400, "cannot attach another user's upload");
+    assert.equal((await other('DELETE', `/api/media/${ids[0]}`)).status, 404, "cannot delete another user's photo");
+
+    // Reorder + remove on edit: keep the third and first photo, in that order.
+    const edited = await owner('PUT', `/api/products/${made.data.item.id}`, { ...product, images: [ids[2], ids[0]] });
+    assert.deepEqual(edited.data.item.images, [`/api/media/${ids[2]}`, `/api/media/${ids[0]}`]);
+    const { rows: gone } = await pool.query('select count(*)::int as n from public.media where id=$1', [ids[1]]);
+    assert.equal(gone[0].n, 0, 'photos removed from a listing are deleted');
+
+    const img = await fetch(`${base}/api/media/${ids[2]}`, { headers: { cookie: owner.cookie() } });
+    assert.equal(img.headers.get('content-type'), 'image/webp');
+
+    const avatar = await owner('PUT', '/api/profile/avatar', { mediaId: ids[4] });
+    assert.equal(avatar.data.user.avatarUrl, `/api/media/${ids[4]}`);
+    assert.equal((await other('PUT', '/api/profile/avatar', { mediaId: ids[5] })).status, 400, "cannot use another user's photo as avatar");
+
+    assert.equal((await owner('DELETE', `/api/products/${made.data.item.id}`)).status, 200);
+    const { rows: left } = await pool.query("select count(*)::int as n from public.media where target_kind='products' and target_id=$1", [made.data.item.id]);
+    assert.equal(left[0].n, 0, 'deleting a listing deletes its photos');
   });
 
   test('security: cross-site writes and non-JSON bodies are rejected', async () => {

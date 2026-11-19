@@ -13,6 +13,7 @@ import { get, post, put, del } from '../core/api.js';
 import { toast, openModal, confirmDialog, emptyState, statusBadge, busy } from '../core/ui.js';
 import { renderFields, bindForm } from '../core/forms.js';
 import { modules } from '../modules.js';
+import { photoPicker, avatar, gallery, bindGalleries } from '../core/images.js';
 
 const V = window.Validation;
 
@@ -29,7 +30,7 @@ function statusLine(kind, x) {
   const parts = [];
   if (x.status && (x.is_mine || !['Open', 'Available', 'Approved'].includes(x.status))) parts.push(statusBadge(x.status));
   if (modules[kind].deadline && x.deadline) { const d = daysLeft(x.deadline); parts.push(`<span class="badge ${d.tone}">${icon('calendar', 'icon-sm')}${esc(d.text)}</span>`); }
-  if (x.is_mine) parts.push('<span class="badge accent">Yours</span>');
+  if (x.is_mine) parts.push('<span class="badge ink">Yours</span>');
   return parts.join('');
 }
 
@@ -58,11 +59,17 @@ export function cardHtml(kind, x) {
   const m = modules[kind];
   const meta = m.meta(x).filter(([, v]) => v).map(([i, v]) => `<span>${icon(i, 'icon-sm')}${esc(v)}</span>`).join('');
   const description = x.description || '';
+  const images = x.images || [];
+  const cover = images.length
+    ? `<img src="${esc(images[0])}" alt="" loading="lazy" decoding="async">${images.length > 1 ? `<span class="cover-count">${icon('layers', 'icon-sm')}${images.length}</span>` : ''}`
+    : `<span class="cover-art" aria-hidden="true">${icon(m.icon)}<i></i><i></i><i></i></span>`;
   return `<article class="card item-card" data-id="${x.id}" data-kind="${kind}">
-    <div class="top"><div style="min-width:0"><div class="row wrap" style="gap:6px"><span class="badge accent">${esc(m.tag(x))}</span>${statusLine(kind, x)}</div>
-      <h3><button class="link-btn" data-act="view" style="color:var(--text);text-align:left;font-weight:600">${esc(titleOf(kind, x))}</button></h3></div>${priceHtml(kind, x)}</div>
+    <button class="card-cover ${images.length ? '' : 'is-empty'}" data-act="view" tabindex="-1" aria-hidden="true">${cover}
+      <span class="cover-tags"><span class="badge accent">${esc(m.tag(x))}</span>${statusLine(kind, x)}</span></button>
+    <div class="top"><h3><button class="link-btn" data-act="view">${esc(titleOf(kind, x))}</button></h3>${priceHtml(kind, x)}</div>
     ${description ? `<p class="desc">${esc(description)}</p>` : ''}
-    <div class="meta">${meta}${x.created_at ? `<span>${icon('clock', 'icon-sm')}${esc(timeAgo(x.created_at))}</span>` : ''}</div>
+    <div class="meta">${meta}</div>
+    <div class="poster">${avatar(x.owner_name, x.owner_avatar, 'xs')}<span>${esc(x.owner_name || 'Student')}</span><span class="muted">· ${esc(timeAgo(x.created_at))}</span></div>
     <div class="foot">${actionsHtml(kind, x)}</div>
   </article>`;
 }
@@ -84,6 +91,16 @@ function tableHtml(kind, items, sort) {
 
 /* ------------------------------ Modals: CRUD ------------------------------ */
 /** Create (item = null) or edit an existing record. Calls onSaved(item). */
+/** What each module's photos are for, shown under the picker. */
+const PHOTO_HINT = {
+  products: 'Show the item from a few angles. The first photo is the cover.',
+  gigs: 'Add a reference, mood board or sample of what you need.',
+  tutors: 'A friendly photo of you works best.',
+  startups: 'Logo first, then product shots or the team.',
+  opportunities: 'Office, team or a poster for the role.',
+  competitions: 'The event poster or past photos.'
+};
+
 export function openEditor(kind, item, onSaved) {
   const def = V.resources[kind];
   const mode = item ? 'edit' : 'create';
@@ -98,15 +115,19 @@ export function openEditor(kind, item, onSaved) {
     title: `${item ? 'Edit' : 'New'} ${def.singular}`,
     subtitle: def.moderated && !item ? 'Submissions are reviewed by an admin before everyone can see them.' : def.moderated ? 'Edits are re-reviewed by an admin.' : '',
     wide: true,
-    body: `<form id="editor"><div class="form-error" role="alert"></div>
+    body: `<form id="editor" data-kind="${kind}"><div class="form-error" role="alert"></div>
       ${renderFields(title, item || {}, mode)}
       <div class="form-grid">${renderFields(half, item || {}, mode)}</div>
       ${renderFields(rest, item || {}, mode)}
+      ${def.private ? '' : '<div id="editor-photos" class="field"></div>'}
       <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary" type="submit">${item ? 'Save changes' : `Create ${def.singular}`}</button></div></form>`,
     onMount(el, close) {
+      const photos = def.private ? null : photoPicker($('#editor-photos', el), { initial: item ? item.images || [] : [], hint: PHOTO_HINT[kind] || 'The first photo becomes the cover.' });
       bindForm($('#editor', el), def.fields, {
         mode, original,
         async onSubmit(values) {
+          if (photos && photos.pending()) throw new Error('Wait for the photos to finish uploading.');
+          if (photos) values.images = photos.ids();
           const result = item ? await put(`/api/${kind}/${item.id}`, values) : await post(`/api/${kind}`, values);
           close();
           toast(item ? 'Changes saved.' : def.moderated ? 'Submitted for admin review.' : `${def.singular[0].toUpperCase()}${def.singular.slice(1)} created.`);
@@ -156,11 +177,13 @@ function openDetail(kind, x, handlers) {
     title: titleOf(kind, x),
     subtitle: `${m.title} · posted by ${x.owner_name || 'a student'} ${x.created_at ? timeAgo(x.created_at) : ''}`,
     wide: true,
-    body: `<div class="row wrap" style="gap:6px;margin-bottom:12px"><span class="badge accent">${esc(m.tag(x))}</span>${statusLine(kind, x)}</div>
-      ${x.description ? `<p style="white-space:pre-wrap;margin-bottom:12px">${esc(x.description)}</p>` : ''}
+    body: `<div data-kind="${kind}"><div class="row wrap" style="gap:6px;margin-bottom:12px"><span class="badge accent">${esc(m.tag(x))}</span>${statusLine(kind, x)}</div>
+      ${gallery(x.images)}
+      ${x.description ? `<p style="white-space:pre-wrap;margin:14px 0 12px">${esc(x.description)}</p>` : ''}
+      <div class="poster" style="margin-bottom:6px">${avatar(x.owner_name, x.owner_avatar, 'sm')}<span>${esc(x.owner_name || 'Student')}</span><span class="muted">· posted ${esc(timeAgo(x.created_at))}</span></div>
       <div class="list">${rows}</div>
-      <div class="foot row" style="margin-top:18px" data-id="${x.id}" data-kind="${kind}">${actionsHtml(kind, x)}</div>`,
-    onMount(el, close) { el.addEventListener('click', event => handlers(event, close)); }
+      <div class="foot row" style="margin-top:18px" data-id="${x.id}" data-kind="${kind}">${actionsHtml(kind, x)}</div></div>`,
+    onMount(el, close) { bindGalleries(el); el.addEventListener('click', event => handlers(event, close)); }
   });
 }
 
@@ -301,7 +324,7 @@ export async function renderListings(kind, { el, isCurrent }) {
     if (event.target.closest('[data-clear]')) {
       Object.assign(view, { q: '', chip: 'All', status: 'All', mine: false });
       $('#list-q', el).value = ''; $('#list-mine', el).checked = false;
-      if ($('#list-status', el)) $('#list-status', el).value = 'All';
+      if ($('#list-status', el)) { $('#list-status', el).value = 'All'; $('#list-status', el).dispatchEvent(new Event('sv-sync')); }
       $$('[data-chip]', el).forEach(c => c.classList.toggle('active', c.dataset.chip === 'All'));
       return draw();
     }

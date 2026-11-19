@@ -29,7 +29,7 @@ router.post('/posts/:id/vote', asyncRoute(async (req, res) => {
 /* ---------------------------- Commons: comments ---------------------------- */
 router.get('/posts/:id/comments', asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
-    `select c.id,c.body,c.created_at,u.name as author,(c.user_id=$2) as is_mine
+    `select c.id,c.body,c.created_at,u.name as author,case when u.avatar_id is null then null else '/api/media/' || u.avatar_id end as author_avatar,(c.user_id=$2) as is_mine
      from public.post_comments c join public.users u on u.id=c.user_id where c.post_id=$1 order by c.created_at asc`,
     [req.params.id, req.user.id]
   );
@@ -44,7 +44,7 @@ router.post('/posts/:id/comments', asyncRoute(async (req, res) => {
     'insert into public.post_comments(post_id,user_id,body) values($1,$2,$3) returning id,body,created_at',
     [req.params.id, req.user.id, values.body]
   );
-  res.status(201).json({ item: { ...rows[0], author: req.user.name, is_mine: true } });
+  res.status(201).json({ item: { ...rows[0], author: req.user.name, author_avatar: req.user.avatar_id ? `/api/media/${req.user.avatar_id}` : null, is_mine: true } });
 }));
 
 router.delete('/comments/:id', asyncRoute(async (req, res) => {

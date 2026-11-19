@@ -19,6 +19,11 @@
 </head>
 <body>
   <noscript><p style="padding:24px">Savant needs JavaScript enabled.</p></noscript>
+  <!-- Loader: visible immediately, before any JavaScript runs (see motion.js startLoader). -->
+  <div id="preloader" aria-hidden="true">
+    <div class="pl-top"><span class="pl-brand">Savant</span><span class="pl-note">Loading</span></div>
+    <div class="pl-bottom"><div class="pl-digits">0</div><div class="pl-bar"><i></i></div></div>
+  </div>
   <div id="app" aria-live="polite"></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
 </body>

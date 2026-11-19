@@ -8,7 +8,7 @@ const R = window.Validation.resources;
 export const modules = {
   gigs: {
     route: 'gigs', title: 'Gig Exchange', icon: 'briefcase', addLabel: 'Post a project',
-    description: 'Post freelance projects or pitch for paid work from other students.',
+    description: 'Small paid jobs posted by students and clubs. Pitch for one or post your own.',
     filterField: 'category', chips: R.gigs.fields.find(f => f.name === 'category').options,
     statusFilter: ['Open', 'Completed', 'Archived'],
     price: { field: 'budget', suffix: '' }, tag: x => x.category,
@@ -18,7 +18,7 @@ export const modules = {
   },
   products: {
     route: 'bazaar', title: 'Campus Bazaar', icon: 'bag', addLabel: 'List an item',
-    description: 'Buy and sell books, electronics and essentials within your campus community.',
+    description: 'Books, electronics and furniture from other students, usually cheaper than new.',
     filterField: 'category', chips: R.products.fields.find(f => f.name === 'category').options,
     statusFilter: ['Available', 'Sold', 'Archived'],
     price: { field: 'price', suffix: '' }, tag: x => x.category,
@@ -28,7 +28,7 @@ export const modules = {
   },
   tutors: {
     route: 'tutors', title: 'Tutor Exchange', icon: 'graduation', addLabel: 'Offer tutoring',
-    description: 'Find a tutor, or earn by teaching what you are good at.',
+    description: 'Book a student who aced the course, or get paid to teach one you did well in.',
     filterField: 'level', chips: R.tutors.fields.find(f => f.name === 'level').options,
     price: { field: 'rate', suffix: '/hr' }, tag: x => x.subject, titleField: 'name',
     meta: x => [['layers', x.level], ['device', x.mode], ['clock', x.availability]],
@@ -37,7 +37,7 @@ export const modules = {
   },
   opportunities: {
     route: 'opportunities', title: 'Opportunity Radar', icon: 'radar', addLabel: 'Submit opportunity',
-    description: 'Internships, fellowships and research roles, reviewed by admins before they go live.',
+    description: 'Internships, fellowships and research roles. An admin checks each one before it goes up.',
     filterField: 'type', chips: R.opportunities.fields.find(f => f.name === 'type').options,
     price: { field: 'stipend', suffix: '/mo' }, tag: x => x.type, deadline: true,
     meta: x => [['briefcase', x.organization], ['mapPin', x.location]],
@@ -46,7 +46,7 @@ export const modules = {
   },
   competitions: {
     route: 'competitions', title: 'Competition Arena', icon: 'trophy', addLabel: 'Submit competition',
-    description: 'Hackathons, case studies and challenges with prizes and recognition.',
+    description: 'Hackathons, case competitions and quizzes, sorted by deadline.',
     filterField: 'category', chips: R.competitions.fields.find(f => f.name === 'category').options,
     price: { field: 'prize', suffix: '' }, tag: x => x.category, deadline: true,
     meta: x => [['flag', x.organizer], ['device', x.mode]],
@@ -55,7 +55,7 @@ export const modules = {
   },
   startups: {
     route: 'startups', title: 'Startup Central', icon: 'rocket', addLabel: 'Add your startup',
-    description: 'Meet student founders, join early teams and find collaborators.',
+    description: 'Student startups and the people they are looking for.',
     filterField: 'stage', chips: R.startups.fields.find(f => f.name === 'stage').options,
     price: null, tag: x => x.category, titleField: 'name',
     meta: x => [['layers', x.stage], ['user', x.founder], ['users', `Looking for: ${x.lookingFor}`]],

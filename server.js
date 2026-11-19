@@ -42,16 +42,33 @@ app.get('/api/config', (req, res) => {
   res.json({ recaptchaSiteKey: siteKey, recaptchaConfigured: Boolean(siteKey && secretKey), mailMode: mailer.mailMode(), production: config.isProduction });
 });
 app.get('/api/health', (req, res) => res.json({ ok: true }));
+// Live, anonymous counts for the login page ticker (no personal data).
+app.get('/api/public/stats', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`select
+      (select count(*) from public.gigs where status='Open')::int as gigs,
+      (select count(*) from public.products where status='Available')::int as products,
+      (select count(*) from public.tutors)::int as tutors,
+      (select count(*) from public.opportunities where status='Approved' and deadline >= current_date)::int as opportunities,
+      (select count(*) from public.competitions where status='Approved' and deadline >= current_date)::int as competitions,
+      (select count(*) from public.startups)::int as startups,
+      (select count(*) from public.users)::int as students`);
+    res.set('Cache-Control', 'public, max-age=60').json(rows[0]);
+  } catch (error) { next(error); }
+});
 app.use('/api/auth', require('./src/routes/auth'));
 
 // Everything below requires a signed-in user.
 app.use('/api', requireAuth);
+app.use('/api', require('./src/routes/media').router);
 app.use('/api', require('./src/routes/account'));
 app.use('/api', require('./src/routes/features'));
 app.use('/api', require('./src/routes/resources').router);
 app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found.' }));
 
 /* ------------------------------ Static files ------------------------------ */
+// three.js for the 3D scenes, served from our own origin (keeps the CSP strict).
+app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three'), { maxAge: config.isProduction ? '7d' : 0 }));
 app.use('/shared', express.static(path.join(__dirname, 'shared'), { maxAge: config.isProduction ? '1h' : 0 }));
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: config.isProduction ? '1h' : 0 }));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));

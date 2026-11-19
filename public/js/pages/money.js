@@ -89,7 +89,7 @@ export async function renderMoney({ el, isCurrent }) {
     const top = insights.categories[0];
 
     el.innerHTML = `
-      <div class="page-head"><div><span class="eyebrow"><span class="dot"></span>Private · only you can see this</span><h1 style="margin-top:12px">Money Matters</h1><p>Track income, spending and progress towards your goals.</p></div>
+      <div class="page-head"><div><span class="eyebrow"><span class="dot"></span>Private · only you can see this</span><h1 style="margin-top:12px">Money Matters</h1><p>What came in, what went out, and how this month compares.</p></div>
         <div class="actions"><button class="btn" data-budget>${icon('target', 'icon-sm')}${budget ? 'Edit budget' : 'Set budget'}</button>
         <button class="btn btn-primary" data-new>${icon('plus', 'icon-sm')}Add transaction</button></div></div>
 

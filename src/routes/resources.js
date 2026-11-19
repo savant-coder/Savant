@@ -15,6 +15,8 @@ const express = require('express');
 const { resources, validateForm } = require('../../shared/validation');
 const { pool } = require('../db');
 const { HttpError, asyncRoute, assertValid } = require('../middleware');
+const { withTransaction } = require('../db');
+const { attachImages } = require('./media');
 
 const router = express.Router();
 
@@ -37,6 +39,8 @@ function definitionFor(kind) {
 function selectSql(kind, def, where) {
   const extras = [
     "u.name as owner_name",
+    "u.avatar_id as owner_avatar",
+    `array(select m.id from public.media m where m.target_kind='${kind}' and m.target_id=t.id order by m.position) as images`,
     "(t.owner_id = $1) as is_mine",
     `exists(select 1 from public.bookmarks b where b.user_id=$1 and b.kind='${kind}' and b.target_id=t.id) as saved`
   ];
@@ -67,6 +71,8 @@ const ORDER = {
 /** Convert a database row into the JSON shape the browser expects. */
 function present(kind, row) {
   const out = { ...row, kind };
+  out.images = (row.images || []).map(id => `/api/media/${id}`);
+  out.owner_avatar = row.owner_avatar ? `/api/media/${row.owner_avatar}` : null;
   delete out.owner_id;
   if (kind === 'startups') { out.lookingFor = row.looking_for; delete out.looking_for; }
   for (const key of ['budget', 'price', 'rate', 'stipend', 'prize', 'amount', 'rating']) {
@@ -132,7 +138,12 @@ router.post('/:kind', asyncRoute(async (req, res, next) => {
   // Content submitted by an admin is approved straight away.
   if (def.moderated && req.user.role === 'admin') { columns.push('status'); params.push('Approved'); }
   const placeholders = params.map((_, i) => `$${i + 1}`).join(',');
-  const { rows } = await pool.query(`insert into public.${def.table}(${columns.join(',')}) values(${placeholders}) returning id`, params);
+  const id = await withTransaction(async client => {
+    const { rows } = await client.query(`insert into public.${def.table}(${columns.join(',')}) values(${placeholders}) returning id`, params);
+    if (!def.private) await attachImages(client, { kind, targetId: rows[0].id, userId: req.user.id, ids: req.body.images });
+    return rows[0].id;
+  });
+  const rows = [{ id }];
   res.status(201).json({ item: present(kind, await findOne(kind, rows[0].id, req.user)) });
 }));
 
@@ -151,7 +162,11 @@ router.put('/:kind/:id', asyncRoute(async (req, res, next) => {
   if (def.moderated && req.user.role !== 'admin') sets.push("status='Pending'");
   if (kind !== 'transactions') sets.push('updated_at=now()');
   params.push(req.params.id);
-  await pool.query(`update public.${def.table} set ${sets.join(',')} where id=$${params.length}`, params);
+  await withTransaction(async client => {
+    await client.query(`update public.${def.table} set ${sets.join(',')} where id=$${params.length}`, params);
+    // Only the owner's own uploads can be attached; an admin editing keeps the existing photos.
+    if (!def.private && original.owner_id === req.user.id) await attachImages(client, { kind, targetId: req.params.id, userId: req.user.id, ids: req.body.images });
+  });
   res.json({ item: present(kind, await findOne(kind, req.params.id, req.user)) });
 }));
 
@@ -163,6 +178,7 @@ router.delete('/:kind/:id', asyncRoute(async (req, res, next) => {
   await pool.query(`delete from public.${def.table} where id=$1`, [req.params.id]);
   // Clean up bookmarks pointing at the deleted record.
   await pool.query('delete from public.bookmarks where kind=$1 and target_id=$2', [kind, req.params.id]);
+  await pool.query('delete from public.media where target_kind=$1 and target_id=$2', [kind, req.params.id]);
   res.json({ ok: true });
 }));
 

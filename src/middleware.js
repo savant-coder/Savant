@@ -40,7 +40,7 @@ function securityHeaders(req, res, next) {
       "frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data:",
+      "img-src 'self' data: blob:",
       "connect-src 'self'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -147,14 +147,15 @@ async function requireCaptcha(req, res, next) {
 }
 
 /* ------------------------------ Authentication ------------------------------ */
-const USER_COLUMNS = 'id,name,email,role,college,course,city,bio,skills,monthly_budget,email_verified_at,created_at,last_login_at';
+const USER_COLUMNS = 'id,name,email,role,college,course,city,bio,skills,monthly_budget,email_verified_at,created_at,last_login_at,avatar_id';
 
 /** Shape of the user object sent to the browser (never includes the password hash). */
 function publicUser(u) {
   return {
     id: u.id, name: u.name, email: u.email, role: u.role, college: u.college, course: u.course,
     city: u.city, bio: u.bio, skills: u.skills, monthlyBudget: Number(u.monthly_budget || 0),
-    emailVerified: Boolean(u.email_verified_at), createdAt: u.created_at, lastLoginAt: u.last_login_at
+    emailVerified: Boolean(u.email_verified_at), createdAt: u.created_at, lastLoginAt: u.last_login_at,
+    avatarUrl: u.avatar_id ? `/api/media/${u.avatar_id}` : null
   };
 }
 

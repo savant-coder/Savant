@@ -13,7 +13,8 @@ import { renderFields, bindForm, formError, showErrors } from '../core/forms.js'
 import { mountCaptcha } from '../core/captcha.js';
 import { toast, busy } from '../core/ui.js';
 import { state } from '../core/state.js';
-import { heroCanvas, revealWords, marquee, crosses } from '../core/motion.js';
+import { revealWords, marquee, crosses } from '../core/motion.js';
+import { mountHero } from '../core/hero.js';
 
 const V = window.Validation;
 let onAuthenticated = () => {};
@@ -29,22 +30,39 @@ function themeButton() {
 
 function shell(card) {
   return `<main class="auth">
+    <canvas id="hero-canvas" aria-hidden="true"></canvas>
     <section class="auth-hero">
-      <canvas id="hero-canvas" aria-hidden="true"></canvas>
-      <div class="row between"><div class="brand"><span class="brand-mark">S</span>Savant</div><span class="eyebrow"><span class="dot"></span>Student platform · 2026</span></div>
-      <div>
-        ${crosses(4)}
-        <h1 data-reveal>Your college years. <em>Your earning years.</em></h1>
-        <p class="lead" style="max-width:460px;margin-top:22px">Find paid gigs, sell what you don't need, teach what you know and track every rupee, all in one student workspace.</p>
-        <p class="foot" style="margin-top:22px">${icon('lock', 'icon-sm')} bcrypt passwords · reCAPTCHA · email-verified accounts</p>
+      <div class="row between"><div class="brand"><span class="brand-mark">S</span>Savant</div><span class="eyebrow" id="hero-count"><span class="dot"></span>Students only</span></div>
+      <div class="hero-copy">
+        <h1 data-reveal>Side gigs, second&#8209;hand books and a tutor for <em>Thursday.</em></h1>
+        <p class="lead">Post a small job, sell what you no longer need, or find an internship before the deadline passes. Everyone here is a student, and every account is checked by email.</p>
       </div>
-      ${marquee(['Gigs', 'Bazaar', 'Tutors', 'Internships', 'Hackathons', 'Startups', 'Commons', 'Money'])}
     </section>
     <section class="auth-panel">${themeButton()}<div class="auth-card view-enter">${card}</div></section>
+    <div id="hero-ticker">${marquee(['Gig Exchange', 'Campus Bazaar', 'Tutor Exchange', 'Opportunity Radar', 'Competition Arena', 'Startup Central'], { glyph: '/' })}</div>
   </main>`;
 }
 
+/** Swap the ticker and top-right count for live numbers once they load. */
+let statsCache = null;
+async function fillLiveStats() {
+  try {
+    statsCache ||= await get('/api/public/stats');
+    const s = statsCache;
+    const items = [
+      [s.gigs, 'open gigs'], [s.products, 'things for sale'], [s.tutors, 'tutors'],
+      [s.opportunities, 'internships open'], [s.competitions, 'competitions'], [s.startups, 'student startups']
+    ].filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`);
+    const ticker = document.getElementById('hero-ticker');
+    if (ticker && items.length >= 3) ticker.innerHTML = marquee(items, { glyph: '/' });
+    const count = document.getElementById('hero-count');
+    if (count && s.students) count.innerHTML = `<span class="dot"></span>${s.students} student${s.students === 1 ? '' : 's'} so far`;
+  } catch { /* the static ticker stays */ }
+}
+
 let stopCanvas = () => {};
+/** Stop the login scene (called when the app takes over the page). */
+export function stopAuthScene() { stopCanvas(); stopCanvas = () => {}; }
 
 /** Entry point: render one of the auth views. */
 export function renderAuth(view = 'login', data = {}) {
@@ -53,8 +71,9 @@ export function renderAuth(view = 'login', data = {}) {
   const views = { login, register, verify, forgot, reset };
   (views[view] || login)(data);
   const canvas = document.getElementById('hero-canvas');
-  if (canvas) stopCanvas = heroCanvas(canvas);
+  if (canvas) stopCanvas = mountHero(canvas, { offsetX: 0.36, count: 22, scale: 1, ribbonScale: 1.15 });
   revealWords(document.querySelector('.auth-hero'));
+  fillLiveStats();
   window.scrollTo(0, 0);
 }
 
