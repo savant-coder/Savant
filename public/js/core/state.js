@@ -2,5 +2,5 @@
 export const state = {
   user: null,
   config: { recaptchaSiteKey: '', mailMode: 'console', production: false },
-  badges: { inbox: 0 }
+  badges: { inbox: 0, messages: 0 }
 };

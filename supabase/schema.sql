@@ -205,5 +205,124 @@ create index if not exists media_owner_idx on public.media(owner_id, created_at 
 alter table public.users add column if not exists avatar_id uuid;
 alter table public.media enable row level security;
 
+-- ---------------------------------------------------------------------------
+-- v4: trust and conversations. CVs, application requirements, direct
+-- messages, LinkedIn-style profile entries, verification and reviews.
+-- ---------------------------------------------------------------------------
+
+-- Private documents (CVs). Separate from images: PDF only, stricter access.
+create table if not exists public.files (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.users(id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 160),
+  mime text not null check (mime = 'application/pdf'),
+  bytes bytea not null,
+  size integer not null check (size > 0 and size <= 2100000),
+  created_at timestamptz not null default now()
+);
+create index if not exists files_owner_idx on public.files(owner_id, created_at desc);
+alter table public.users add column if not exists resume_id uuid;
+alter table public.users add column if not exists headline text not null default '';
+alter table public.users add column if not exists links text not null default '';
+-- Set by an admin after checking a student ID; college-domain emails count too.
+alter table public.users add column if not exists verified_at timestamptz;
+
+-- What a poster can ask applicants for.
+alter table public.gigs add column if not exists requires_resume boolean not null default false;
+alter table public.gigs add column if not exists required_skills text not null default '';
+alter table public.opportunities add column if not exists requires_resume boolean not null default false;
+alter table public.opportunities add column if not exists required_skills text not null default '';
+alter table public.startups add column if not exists requires_resume boolean not null default false;
+alter table public.startups add column if not exists required_skills text not null default '';
+
+-- What an applicant attached, and when the work or sale was completed.
+alter table public.proposals add column if not exists resume_id uuid;
+alter table public.enquiries add column if not exists resume_id uuid;
+alter table public.tutoring_requests add column if not exists resume_id uuid;
+alter table public.proposals add column if not exists applicant_skills text not null default '';
+alter table public.enquiries add column if not exists applicant_skills text not null default '';
+alter table public.tutoring_requests add column if not exists applicant_skills text not null default '';
+alter table public.proposals add column if not exists completed_at timestamptz;
+alter table public.enquiries add column if not exists completed_at timestamptz;
+alter table public.tutoring_requests add column if not exists completed_at timestamptz;
+alter table public.proposals add column if not exists decline_reason text not null default '';
+alter table public.enquiries add column if not exists decline_reason text not null default '';
+alter table public.tutoring_requests add column if not exists decline_reason text not null default '';
+
+-- Direct messages: one thread per pair of people per listing (or a general one).
+create table if not exists public.threads (
+  id uuid primary key default gen_random_uuid(),
+  a_id uuid not null references public.users(id) on delete cascade,
+  b_id uuid not null references public.users(id) on delete cascade,
+  listing_kind text,
+  listing_id uuid,
+  request_id uuid,
+  created_at timestamptz not null default now(),
+  last_message_at timestamptz not null default now(),
+  check (a_id < b_id)
+);
+create unique index if not exists threads_pair_listing_idx on public.threads(a_id, b_id, coalesce(listing_id, '00000000-0000-0000-0000-000000000000'::uuid));
+create index if not exists threads_a_idx on public.threads(a_id, last_message_at desc);
+create index if not exists threads_b_idx on public.threads(b_id, last_message_at desc);
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  thread_id uuid not null references public.threads(id) on delete cascade,
+  sender_id uuid not null references public.users(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 2000),
+  created_at timestamptz not null default now(),
+  read_at timestamptz
+);
+create index if not exists messages_thread_idx on public.messages(thread_id, created_at);
+create table if not exists public.blocks (
+  blocker_id uuid not null references public.users(id) on delete cascade,
+  blocked_id uuid not null references public.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker_id, blocked_id)
+);
+
+-- Education, certifications and experience, LinkedIn-style.
+create table if not exists public.profile_entries (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  type text not null check (type in ('education','certification','experience')),
+  title text not null check (char_length(title) between 2 and 120),
+  org text not null default '',
+  field text not null default '',
+  start_date text not null default '',
+  end_date text not null default '',
+  grade text not null default '',
+  url text not null default '',
+  description text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists profile_entries_user_idx on public.profile_entries(user_id, type);
+
+-- Two-way ratings after a completed gig, sale, session or application.
+create table if not exists public.reviews (
+  id uuid primary key default gen_random_uuid(),
+  request_id uuid not null,
+  request_source text not null check (request_source in ('proposals','enquiries','tutoring_requests')),
+  listing_kind text not null,
+  reviewer_id uuid not null references public.users(id) on delete cascade,
+  reviewee_id uuid not null references public.users(id) on delete cascade,
+  role text not null check (role in ('as_poster','as_applicant')),
+  rating integer not null check (rating between 1 and 5),
+  comment text not null default '' check (char_length(comment) <= 600),
+  created_at timestamptz not null default now(),
+  unique (request_id, reviewer_id)
+);
+create index if not exists reviews_reviewee_idx on public.reviews(reviewee_id, created_at desc);
+
+alter table public.files enable row level security;
+alter table public.threads enable row level security;
+alter table public.messages enable row level security;
+alter table public.blocks enable row level security;
+alter table public.profile_entries enable row level security;
+alter table public.reviews enable row level security;
+
+-- Gigs gain an "In progress" state once someone is hired.
+alter table public.gigs drop constraint if exists gigs_status_check;
+alter table public.gigs add constraint gigs_status_check check (status in ('Open','In progress','Completed','Archived'));
+
 -- The application server connects through DATABASE_URL and enforces ownership checks
 -- before every write. Keep the database role private; never expose DATABASE_URL.

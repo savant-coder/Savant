@@ -8,8 +8,12 @@
  */
 const express = require('express');
 const { resources, forms, validateForm } = require('../../shared/validation');
-const { pool } = require('../db');
-const { HttpError, asyncRoute, assertValid, requireAdmin } = require('../middleware');
+const { pool, withTransaction } = require('../db');
+const { HttpError, asyncRoute, assertValid, requireAdmin, rateLimit } = require('../middleware');
+const { ensureThread, isBlocked } = require('./social');
+
+// At most 20 requests an hour per person, so nobody can spam every listing.
+const requestLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 20, key: req => `req:${req.user.id}`, message: 'You have sent a lot of requests. Try again in an hour.' });
 const { present, selectSql, visibility, definitionFor } = require('./resources');
 const mailer = require('../mailer');
 
@@ -81,19 +85,32 @@ router.get('/bookmarks', asyncRoute(async (req, res) => {
 /* ---------------------------- Requests & inbox ----------------------------- */
 const REQUEST_TABLES = ['proposals', 'enquiries', 'tutoring_requests'];
 
-router.post('/requests', asyncRoute(async (req, res) => {
+router.post('/requests', requestLimiter, asyncRoute(async (req, res) => {
   const { kind, targetId } = req.body || {};
   const def = resources[kind];
   if (!def || !def.requestTable) throw new HttpError(400, 'Requests are not available for this item.');
   const values = assertValid(validateForm(forms.request, req.body));
-  const { rows } = await pool.query(`select owner_id from public.${def.table} where id=$1`, [targetId]);
-  if (!rows[0]) throw new HttpError(404, 'This listing no longer exists.');
-  if (rows[0].owner_id === req.user.id) throw new HttpError(400, 'You cannot send a request to your own listing.');
-  const pending = await pool.query(`select 1 from public.${def.requestTable} where user_id=$1 and target_id=$2 and status='Pending'`, [req.user.id, targetId]);
-  if (pending.rowCount) throw new HttpError(409, 'You already have a pending request for this listing.');
+  const extra = def.fields.some(f => f.name === 'requiresResume') ? ', requires_resume, required_skills' : '';
+  const { rows } = await pool.query(`select owner_id, status${def.fields.some(f => f.name === 'deadline') ? ', deadline' : ''}${extra} from public.${def.table} where id=$1`, [targetId]);
+  const listing = rows[0];
+  if (!listing) throw new HttpError(404, 'This listing no longer exists.');
+  if (listing.owner_id === req.user.id) throw new HttpError(400, 'You cannot send a request to your own listing.');
+  if (['Completed', 'Sold', 'Archived', 'Closed', 'In progress'].includes(listing.status)) throw new HttpError(409, 'This listing is no longer taking requests.');
+  if (listing.deadline && String(listing.deadline) < new Date().toISOString().slice(0, 10)) throw new HttpError(409, 'The deadline for this has passed.');
+  if (await isBlocked(req.user.id, listing.owner_id)) throw new HttpError(403, 'You cannot contact this person.');
+  // CV: the poster may make it compulsory. It must be the applicant's own file.
+  const resumeId = req.body.resumeId ? String(req.body.resumeId) : null;
+  if (resumeId) {
+    const { rowCount } = await pool.query('select 1 from public.files where id=$1 and owner_id=$2', [resumeId, req.user.id]);
+    if (!rowCount) throw new HttpError(400, 'Upload your CV again and retry.');
+  }
+  if (listing.requires_resume && !resumeId) throw new HttpError(400, 'This poster asks for a CV. Attach one to apply.', { fields: { resume: 'Attach your CV.' } });
+  const applicantSkills = String(req.body.applicantSkills || '').slice(0, 300);
+  const pending = await pool.query(`select 1 from public.${def.requestTable} where user_id=$1 and target_id=$2 and status in ('Pending','Accepted') and completed_at is null`, [req.user.id, targetId]);
+  if (pending.rowCount) throw new HttpError(409, 'You already have an open request for this listing.');
   const { rows: created } = await pool.query(
-    `insert into public.${def.requestTable}(user_id,target_id,target_kind,message,detail) values($1,$2,$3,$4,$5) returning id,status,created_at`,
-    [req.user.id, targetId, kind, values.message, values.detail]
+    `insert into public.${def.requestTable}(user_id,target_id,target_kind,message,detail,resume_id,applicant_skills) values($1,$2,$3,$4,$5,$6,$7) returning id,status,created_at`,
+    [req.user.id, targetId, kind, values.message, values.detail, resumeId, applicantSkills]
   );
   res.status(201).json({ item: created[0] });
 }));
@@ -106,9 +123,14 @@ function inboxSql() {
   const parts = [];
   for (const [kind, def] of Object.entries(resources)) {
     if (!def.requestTable) continue;
-    parts.push(`select r.id, '${def.requestTable}' as source, '${kind}' as kind, r.message, r.detail, r.status, r.created_at, r.responded_at,
+    const skills = def.fields.some(f => f.name === 'requiredSkills') ? 't.required_skills' : "''";
+    parts.push(`select r.id, '${def.requestTable}' as source, '${kind}' as kind, r.message, r.detail, r.status, r.created_at, r.responded_at, r.completed_at,
+        r.resume_id, r.applicant_skills, r.decline_reason, ${skills}::text as required_skills,
         t.${def.titleField}::text as listing_title, t.id as listing_id, t.owner_id, r.user_id,
-        sender.name as sender_name, sender.email as sender_email, owner.name as owner_name, owner.email as owner_email
+        sender.name as sender_name, sender.email as sender_email, sender.skills as sender_skills, owner.name as owner_name, owner.email as owner_email,
+        case when sender.avatar_id is null then null else '/api/media/' || sender.avatar_id end as sender_avatar,
+        case when owner.avatar_id is null then null else '/api/media/' || owner.avatar_id end as owner_avatar,
+        (select f.name from public.files f where f.id=r.resume_id) as resume_name
       from public.${def.requestTable} r
       join public.${def.table} t on t.id=r.target_id
       join public.users sender on sender.id=r.user_id
@@ -119,13 +141,20 @@ function inboxSql() {
 }
 
 router.get('/inbox', asyncRoute(async (req, res) => {
-  const { rows } = await pool.query(`select * from (${inboxSql()}) x where x.owner_id=$1 or x.user_id=$1 order by x.created_at desc`, [req.user.id]);
+  const { rows } = await pool.query(`select x.*, (select id from public.threads th where th.request_id=x.id limit 1) as thread_id,
+      exists(select 1 from public.reviews rv where rv.request_id=x.id and rv.reviewer_id=$1) as reviewed
+    from (${inboxSql()}) x where x.owner_id=$1 or x.user_id=$1 order by x.created_at desc`, [req.user.id]);
   // Contact details are only revealed once the owner accepts a request.
   const shape = (r, direction) => ({
     id: r.id, source: r.source, kind: r.kind, message: r.message, detail: r.detail, status: r.status,
-    createdAt: r.created_at, respondedAt: r.responded_at, listingTitle: r.listing_title, listingId: r.listing_id, direction,
+    createdAt: r.created_at, respondedAt: r.responded_at, completedAt: r.completed_at, listingTitle: r.listing_title, listingId: r.listing_id, direction,
     person: direction === 'received' ? r.sender_name : r.owner_name,
-    contact: r.status === 'Accepted' ? (direction === 'received' ? r.sender_email : r.owner_email) : null
+    personId: direction === 'received' ? r.user_id : r.owner_id,
+    personAvatar: direction === 'received' ? r.sender_avatar : r.owner_avatar,
+    contact: r.status === 'Accepted' ? (direction === 'received' ? r.sender_email : r.owner_email) : null,
+    resume: r.resume_id ? { id: r.resume_id, name: r.resume_name, url: `/api/files/${r.resume_id}` } : null,
+    requiredSkills: r.required_skills || '', applicantSkills: r.applicant_skills || (direction === 'received' ? r.sender_skills || '' : ''),
+    declineReason: r.decline_reason || '', threadId: r.thread_id, reviewed: r.reviewed
   });
   res.json({
     received: rows.filter(r => r.owner_id === req.user.id).map(r => shape(r, 'received')),
@@ -136,9 +165,19 @@ router.get('/inbox', asyncRoute(async (req, res) => {
 /** Lightweight unread count, polled by the browser for the sidebar badge. */
 router.get('/inbox/count', asyncRoute(async (req, res) => {
   const { rows } = await pool.query(`select count(*)::int as pending from (${inboxSql()}) x where x.owner_id=$1 and x.status='Pending'`, [req.user.id]);
-  res.json(rows[0]);
+  const { rows: msgs } = await pool.query(`select count(*)::int as unread from public.messages m join public.threads t on t.id=m.thread_id
+    where (t.a_id=$1 or t.b_id=$1) and m.sender_id<>$1 and m.read_at is null`, [req.user.id]);
+  res.json({ pending: rows[0].pending, unreadMessages: msgs[0].unread });
 }));
 
+/**
+ * Respond to a request.
+ *   Accepted   owner only; opens a chat thread; a gig becomes "In progress"
+ *   Declined   owner only; optional reason shown to the sender
+ *   Withdrawn  sender only, while pending
+ *   Completed  either side, once accepted; a gig becomes Completed, an item Sold;
+ *              both people can then rate each other
+ */
 router.patch('/requests/:source/:id', asyncRoute(async (req, res) => {
   const { source, id } = req.params;
   if (!REQUEST_TABLES.includes(source)) throw new HttpError(404, 'Request not found.');
@@ -146,16 +185,36 @@ router.patch('/requests/:source/:id', asyncRoute(async (req, res) => {
   const { rows } = await pool.query(`select * from (${inboxSql()}) x where x.id=$1 and x.source=$2`, [id, source]);
   const request = rows[0];
   if (!request) throw new HttpError(404, 'Request not found.');
+  const isOwner = request.owner_id === req.user.id;
+  const isSender = request.user_id === req.user.id;
+
+  if (status === 'Completed') {
+    if (!isOwner && !isSender) throw new HttpError(403, 'Only the two people involved can complete this.');
+    if (request.status !== 'Accepted') throw new HttpError(409, 'Only accepted requests can be marked complete.');
+    if (request.completed_at) throw new HttpError(409, 'This was already marked complete.');
+    await pool.query(`update public.${source} set completed_at=now() where id=$1`, [id]);
+    if (request.kind === 'gigs') await pool.query("update public.gigs set status='Completed',updated_at=now() where id=$1", [request.listing_id]);
+    if (request.kind === 'products') await pool.query("update public.products set status='Sold',updated_at=now() where id=$1", [request.listing_id]);
+    return res.json({ ok: true, status: 'Accepted', completed: true });
+  }
+
   if (status === 'Withdrawn') {
-    if (request.user_id !== req.user.id) throw new HttpError(403, 'Only the sender can withdraw a request.');
+    if (!isSender) throw new HttpError(403, 'Only the sender can withdraw a request.');
   } else if (['Accepted', 'Declined'].includes(status)) {
-    if (request.owner_id !== req.user.id) throw new HttpError(403, 'Only the listing owner can respond to this request.');
+    if (!isOwner) throw new HttpError(403, 'Only the listing owner can respond to this request.');
   } else {
-    throw new HttpError(400, 'Choose Accepted, Declined or Withdrawn.');
+    throw new HttpError(400, 'Choose Accepted, Declined, Withdrawn or Completed.');
   }
   if (request.status !== 'Pending') throw new HttpError(409, `This request was already ${request.status.toLowerCase()}.`);
-  await pool.query(`update public.${source} set status=$1,responded_at=now() where id=$2`, [status, id]);
-  res.json({ ok: true, status });
+  const reason = status === 'Declined' ? String((req.body && req.body.reason) || '').slice(0, 300) : '';
+  const threadId = await withTransaction(async client => {
+    await client.query(`update public.${source} set status=$1,responded_at=now(),decline_reason=$2 where id=$3`, [status, reason, id]);
+    if (status !== 'Accepted') return null;
+    // Accepting starts a conversation between the two, pinned to the listing.
+    if (request.kind === 'gigs') await client.query("update public.gigs set status='In progress',updated_at=now() where id=$1 and status='Open'", [request.listing_id]);
+    return ensureThread(request.owner_id, request.user_id, { kind: request.kind, listingId: request.listing_id, requestId: id }, client);
+  });
+  res.json({ ok: true, status, threadId });
 }));
 
 /* ---------------------------------- Search --------------------------------- */

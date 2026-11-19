@@ -331,6 +331,92 @@ if (!process.env.TEST_DATABASE_URL) {
     assert.equal(left[0].n, 0, 'deleting a listing deletes its photos');
   });
 
+  test('hiring flow: required CV, skills, chat, completion, two-way reviews, badges, verification', async () => {
+    const poster = client();
+    const applicant = client();
+    const stranger = client();
+    const posterUser = await signUp(poster, `hire-poster-${id}@example.test`, 'Priya Poster');
+    const applicantUser = await signUp(applicant, `hire-applicant-${id}@college.ac.in`, 'Aman Applicant');
+    await signUp(stranger, `hire-stranger-${id}@example.test`, 'Sam Stranger');
+    assert.equal(applicantUser.verification, 'verified', 'college domain emails are verified');
+    assert.equal(posterUser.verification, 'email');
+
+    const gig = await poster('POST', '/api/gigs', { title: 'Design a fest poster', category: 'Design', budget: 1500, location: 'Remote', description: 'A3 poster for the cultural fest, two rounds of edits.', requiresResume: true, requiredSkills: 'Figma, Illustrator' });
+    assert.equal(gig.status, 201, JSON.stringify(gig.data));
+    assert.equal(gig.data.item.requiresResume, true);
+    assert.equal(gig.data.item.requiredSkills, 'Figma, Illustrator');
+
+    const body = { kind: 'gigs', targetId: gig.data.item.id, message: 'I designed posters for two fests last year.', detail: '1400', applicantSkills: 'Figma, Photoshop' };
+    const noCv = await applicant('POST', '/api/requests', body);
+    assert.equal(noCv.status, 400, 'CV is compulsory when the poster asks for it');
+
+    const notPdf = await fetch(`${base}/api/files`, { method: 'POST', headers: { 'content-type': 'application/pdf', origin: base, cookie: applicant.cookie() }, body: Buffer.from('hello') });
+    assert.equal(notPdf.status, 415);
+    const up = await fetch(`${base}/api/files`, { method: 'POST', headers: { 'content-type': 'application/pdf', origin: base, cookie: applicant.cookie(), 'x-file-name': 'Aman CV.pdf' }, body: Buffer.from('%PDF-1.4\n% test cv\n') });
+    const cv = (await up.json()).file;
+    assert.equal(up.status, 201);
+    assert.equal((await applicant('PUT', '/api/profile/resume', { fileId: cv.id })).data.user.resumeId, cv.id);
+
+    const sent = await applicant('POST', '/api/requests', { ...body, resumeId: cv.id });
+    assert.equal(sent.status, 201, JSON.stringify(sent.data));
+    const inbox = await poster('GET', '/api/inbox');
+    const received = inbox.data.received.find(r => r.id === sent.data.item.id);
+    assert.equal(received.resume.name, 'Aman CV.pdf');
+    assert.equal(received.requiredSkills, 'Figma, Illustrator');
+    assert.equal((await fetch(`${base}${received.resume.url}`, { headers: { cookie: poster.cookie() } })).status, 200, 'poster can open the CV');
+    assert.equal((await fetch(`${base}${received.resume.url}`, { headers: { cookie: stranger.cookie() } })).status, 404, 'strangers cannot');
+
+    assert.equal((await applicant('PATCH', `/api/requests/proposals/${sent.data.item.id}`, { status: 'Completed' })).status, 409, 'cannot complete before acceptance');
+    const accepted = await poster('PATCH', `/api/requests/proposals/${sent.data.item.id}`, { status: 'Accepted' });
+    assert.ok(accepted.data.threadId, 'accepting opens a chat');
+    assert.equal((await poster('GET', `/api/gigs/${gig.data.item.id}`)).data.item.status, 'In progress');
+
+    // Chat both ways, with unread counts and read receipts.
+    const t = accepted.data.threadId;
+    assert.equal((await poster('POST', `/api/threads/${t}/messages`, { body: 'Welcome aboard! Brief attached tomorrow.' })).status, 201);
+    assert.equal((await applicant('GET', '/api/threads/unread')).data.unread, 1);
+    const msgs = await applicant('GET', `/api/threads/${t}/messages`);
+    assert.equal(msgs.data.items[0].mine, false);
+    assert.equal((await applicant('GET', '/api/threads/unread')).data.unread, 0, 'opening marks as read');
+    await applicant('POST', `/api/threads/${t}/messages`, { body: 'Great, thanks!' });
+    const posterView = await poster('GET', `/api/threads/${t}/messages`);
+    assert.ok(posterView.data.seenUpTo, 'read receipt for the poster\'s message');
+    assert.equal((await stranger('GET', `/api/threads/${t}/messages`)).status, 404, 'others cannot read the chat');
+    const threads = await applicant('GET', '/api/threads');
+    assert.equal(threads.data.items[0].listingTitle, 'Design a fest poster');
+
+    // A DM about a listing from someone who was not hired.
+    const dm = await stranger('POST', '/api/threads', { userId: posterUser.id, kind: 'gigs', listingId: gig.data.item.id });
+    assert.equal(dm.status, 201);
+    await poster('POST', `/api/blocks/${(await stranger('GET', '/api/auth/me')).data.user.id}`);
+    assert.equal((await stranger('POST', `/api/threads/${dm.data.id}/messages`, { body: 'hello?' })).status, 403, 'blocked users cannot message');
+
+    // Completion and reviews from both sides.
+    assert.equal((await applicant('POST', '/api/reviews', { source: 'proposals', requestId: sent.data.item.id, rating: 5 })).status, 409, 'review only after completion');
+    assert.equal((await applicant('PATCH', `/api/requests/proposals/${sent.data.item.id}`, { status: 'Completed' })).status, 200);
+    assert.equal((await poster('GET', `/api/gigs/${gig.data.item.id}`)).data.item.status, 'Completed');
+    assert.equal((await poster('POST', '/api/reviews', { source: 'proposals', requestId: sent.data.item.id, rating: 5, comment: 'Fast and careful.' })).status, 201);
+    assert.equal((await applicant('POST', '/api/reviews', { source: 'proposals', requestId: sent.data.item.id, rating: 4, comment: 'Clear brief.' })).status, 201);
+    assert.equal((await poster('POST', '/api/reviews', { source: 'proposals', requestId: sent.data.item.id, rating: 1 })).status, 409, 'one review each');
+    assert.equal((await stranger('POST', '/api/reviews', { source: 'proposals', requestId: sent.data.item.id, rating: 1 })).status, 403);
+
+    const profile = await poster('GET', `/api/users/${applicantUser.id}`);
+    assert.equal(profile.data.user.email, undefined, 'email hidden on public profiles');
+    assert.equal(profile.data.stats.gigs_done, 1);
+    assert.equal(profile.data.stats.review_count, 1);
+    assert.ok(profile.data.badges.some(b => b.id === 'gigs'), 'first gig badge');
+    assert.ok(profile.data.badges.some(b => b.id === 'verified'));
+    const listed = await stranger('GET', '/api/gigs');
+    assert.equal(listed.data.items.find(x => x.id === gig.data.item.id).owner_rating, 4);
+
+    // Profile entries.
+    const entry = await applicant('POST', '/api/profile/entries', { type: 'education', title: 'B.Des', org: 'NID', startDate: '2023-07', endDate: '2027-05' });
+    assert.equal(entry.status, 201, JSON.stringify(entry.data));
+    assert.equal((await applicant('POST', '/api/profile/entries', { type: 'education', title: 'B.Des', startDate: '2023-07', endDate: '2022-01' })).status, 400);
+    assert.equal((await stranger('DELETE', `/api/profile/entries/${entry.data.item.id}`)).status, 404, "cannot delete someone else's entry");
+    assert.equal((await poster('GET', `/api/users/${applicantUser.id}`)).data.entries.length, 1);
+  });
+
   test('security: cross-site writes and non-JSON bodies are rejected', async () => {
     const res = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{}' });
     assert.equal(res.status, 403);

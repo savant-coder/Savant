@@ -19,6 +19,8 @@ function inputFor(field, value, mode) {
   const common = `id="${id}" name="${field.name}" ${field.required ? 'required aria-required="true"' : ''} aria-describedby="${id}-err"`;
   const v = value ?? (mode === 'create' && field.default !== undefined ? field.default : '');
   switch (field.type) {
+    case 'checkbox':
+      return `<label class="switch"><input type="checkbox" id="${id}" name="${field.name}" ${v === true || v === 'true' ? 'checked' : ''}><span class="switch-ui" aria-hidden="true"></span><span>${esc(field.label)}</span></label>`;
     case 'textarea':
       return `<textarea ${common} ${field.maxLength ? `maxlength="${field.maxLength}"` : ''} placeholder="${esc(field.placeholder || '')}">${esc(v)}</textarea>`;
     case 'select': {
@@ -53,6 +55,7 @@ export function renderField(field, value, mode = 'create', { full = false, help 
   const strength = field.strong ? `<div class="strength" data-strength="${field.name}" data-score="0"><i></i><i></i><i></i><i></i></div>
       <ul class="checks" data-checks="${field.name}">${V.passwordChecks.map(c => `<li data-check="${c.id}">${icon('check', 'icon-sm')}${esc(c.label)}</li>`).join('')}</ul>` : '';
   const caps = field.type === 'password' ? `<div class="caps-warning hidden" data-caps="${field.name}">${icon('alert', 'icon-sm')}Caps Lock is on</div>` : '';
+  if (field.type === 'checkbox') return `<div class="field full" data-field="${field.name}">${inputFor(field, value, mode)}<div class="field-error" id="f-${field.name}-err" role="alert"></div></div>`;
   return `<div class="field ${wide ? 'full' : ''}" data-field="${field.name}">
     <label for="f-${field.name}">${esc(field.label)}${field.required ? '' : ' <span class="hint">Optional</span>'}</label>
     ${inputFor(field, value, mode)}${strength}${caps}

@@ -1,31 +1,37 @@
 /**
- * Mount the decorative hero scene on a canvas: the three.js scene when WebGL
- * is available, otherwise the lightweight 2D glow. heroReady() resolves when
- * the first frame is on screen (the loader waits for it).
+ * Controller for the site-wide 3D background (see scene3d.js). The canvas is
+ * created once at start-up and lives behind every page; pages only say where
+ * the cluster should sit. Without WebGL the background is simply left empty.
  */
-import { heroCanvas } from './motion.js';
-import { mountScene, webglAvailable } from './scene3d.js';
+import { createBackground, webglAvailable } from './scene3d.js';
 
-let lastReady = Promise.resolve();
-export const heroReady = () => lastReady;
+let bg = null;
+let pendingLayout = 'auth';
+let readyPromise = Promise.resolve();
 
-export function mountHero(canvas, options = {}) {
-  let stopped = false;
-  let stopFn = () => {};
-  const fallback = () => { if (!stopped) stopFn = heroCanvas(canvas); };
-  if (!webglAvailable()) {
-    fallback();
-    lastReady = Promise.resolve();
-  } else {
-    const mounting = mountScene(canvas, options)
-      .then(scene => {
-        if (stopped) { scene.stop(); return; }
-        stopFn = scene.stop;
-        return scene.ready;
-      })
-      .catch(error => { console.warn('3D scene unavailable, using 2D fallback:', error.message); fallback(); });
-    // Never let a slow GPU hold the loader for long.
-    lastReady = Promise.race([mounting, new Promise(r => setTimeout(r, 5000))]);
-  }
-  return () => { stopped = true; stopFn(); };
+export function initBackground() {
+  const canvas = document.getElementById('bg3d');
+  if (!canvas || !webglAvailable()) { if (canvas) canvas.remove(); return readyPromise; }
+  const mounting = createBackground(canvas)
+    .then(instance => {
+      bg = instance;
+      bg.setLayout(pendingLayout);
+      bg.setTheme(document.documentElement.dataset.theme === 'dark');
+      return bg.ready;
+    })
+    .catch(error => { console.warn('3D background unavailable:', error.message); canvas.remove(); });
+  // Never let a slow GPU hold up the loader for long.
+  readyPromise = Promise.race([mounting, new Promise(r => setTimeout(r, 6000))]);
+  return readyPromise;
 }
+
+export const heroReady = () => readyPromise;
+
+/** 'auth' | 'dashboard' | 'page' */
+export function setBackground(layout) {
+  pendingLayout = layout;
+  document.documentElement.dataset.bg = layout;
+  if (bg) bg.setLayout(layout);
+}
+
+export function setBackgroundTheme(dark) { if (bg) bg.setTheme(dark); }

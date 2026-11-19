@@ -12,7 +12,7 @@ import { state } from './core/state.js';
 import { initAuth, renderAuth, stopAuthScene } from './pages/auth.js';
 import { modules, routeToKind, kindLabel, kindIcon, kindRoute } from './modules.js';
 import { startLoader, pageTransition, scrollIndicator, revealWords, roll } from './core/motion.js';
-import { heroReady } from './core/hero.js';
+import { heroReady, initBackground, setBackground, setBackgroundTheme } from './core/hero.js';
 import { loadThree, webglAvailable } from './core/scene3d.js';
 import { avatar } from './core/images.js';
 import { enhanceSelects } from './core/select.js';
@@ -24,6 +24,8 @@ import { renderInbox } from './pages/inbox.js';
 import { renderSaved } from './pages/saved.js';
 import { renderProfile } from './pages/profile.js';
 import { renderAdmin } from './pages/admin.js';
+import { renderMessages } from './pages/messages.js';
+import { renderUser } from './pages/user.js';
 
 /* --------------------------------- Routes --------------------------------- */
 /** Routes that are not listing modules but still carry a module colour. */
@@ -33,6 +35,7 @@ const NAV = [
   { section: 'Workspace' },
   { route: 'dashboard', label: 'Dashboard', icon: 'home' },
   { route: 'inbox', label: 'Inbox', icon: 'inbox', badge: 'inbox' },
+  { route: 'messages', label: 'Messages', icon: 'message', badge: 'messages' },
   { route: 'saved', label: 'Saved', icon: 'bookmark' },
   { section: 'Earn & grow' },
   ...Object.values(modules).map(m => ({ route: m.route, label: m.title, icon: m.icon })),
@@ -50,16 +53,21 @@ const PAGES = {
   commons: renderCommons,
   money: renderMoney,
   profile: renderProfile,
-  admin: renderAdmin
+  admin: renderAdmin,
+  messages: renderMessages,
+  u: renderUser
 };
 
-const currentRoute = () => (location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard');
+const routeParts = () => location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
+const currentRoute = () => routeParts()[0] || 'dashboard';
+const routeParam = () => decodeURIComponent(routeParts()[1] || '');
 export const navigate = route => { if (currentRoute() === route) renderRoute(); else location.hash = `#/${route}`; };
 
 /* --------------------------------- Theme ---------------------------------- */
 function toggleTheme() {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
+  setBackgroundTheme(next === 'dark');
   prefs.set('theme', next);
   $$('[data-action="theme"]').forEach(b => { b.innerHTML = icon(next === 'dark' ? 'sun' : 'moon'); });
 }
@@ -67,6 +75,7 @@ function toggleTheme() {
 /* --------------------------------- Shell ---------------------------------- */
 function renderShell() {
   const u = state.user;
+  document.documentElement.classList.remove('on-auth');
   $('#app').innerHTML = `<div class="shell">
     <aside class="sidebar" id="sidebar" aria-label="Main navigation">
       <a class="brand brand-link" href="#/profile" title="Your profile">${avatar(u.name, u.avatarUrl, 'brand-avatar')}<span>Savant</span></a>
@@ -109,9 +118,11 @@ function renderNav() {
 /** Refresh the unread inbox badge; notify when new requests arrive. */
 export async function refreshBadges({ notify = false } = {}) {
   try {
-    const { pending } = await get('/api/inbox/count');
+    const { pending, unreadMessages = 0 } = await get('/api/inbox/count');
     if (notify && pending > state.badges.inbox) toast(`You have ${pending - state.badges.inbox} new request${pending - state.badges.inbox === 1 ? '' : 's'} in your Inbox.`);
+    if (notify && unreadMessages > state.badges.messages && currentRoute() !== 'messages') toast(`New message${unreadMessages - state.badges.messages === 1 ? '' : 's'} waiting in Messages.`);
     state.badges.inbox = pending;
+    state.badges.messages = unreadMessages;
     renderNav();
   } catch { /* offline or logged out: keep the old badge */ }
 }
@@ -119,7 +130,7 @@ export async function refreshBadges({ notify = false } = {}) {
 let badgeTimer;
 function startBadgePolling() {
   clearInterval(badgeTimer);
-  badgeTimer = setInterval(() => { if (state.user && !document.hidden) refreshBadges({ notify: true }); }, 30000);
+  badgeTimer = setInterval(() => { if (state.user && !document.hidden) refreshBadges({ notify: true }); }, 15000);
 }
 
 let renderToken = 0;
@@ -133,6 +144,7 @@ async function renderRoute() {
   renderNav();
   closeMenu();
   refreshBadges();
+  setBackground(route === 'dashboard' ? 'dashboard' : 'page');
   const token = ++renderToken;
   content.innerHTML = skeletonPage();
   const kind = routeToKind[route];
@@ -142,14 +154,14 @@ async function renderRoute() {
     const node = document.createElement('div');
     node.className = 'view-enter';
     if (kind || NAV_KIND[route]) node.dataset.kind = kind || NAV_KIND[route];
-    const cleanup = await page({ el: node, navigate, refreshBadges, isCurrent: () => token === renderToken });
+    const cleanup = await page({ el: node, param: routeParam(), navigate, refreshBadges, isCurrent: () => token === renderToken });
     if (token !== renderToken) { if (typeof cleanup === 'function') cleanup(); return; } // user navigated away while loading
     if (pageCleanup) pageCleanup();
     pageCleanup = typeof cleanup === 'function' ? cleanup : null;
     content.replaceChildren(node);
     revealWords(node, '.page-head h1, .welcome h1, [data-reveal]');
     enhanceSelects(node);
-    document.title = `${NAV.find(n => n.route === route)?.label || 'Savant'} · Savant`;
+    document.title = `${NAV.find(n => n.route === route)?.label || (route === 'u' ? 'Profile' : 'Savant')} · Savant`;
     window.scrollTo({ top: 0 });
   } catch (error) {
     if (token !== renderToken) return;
@@ -364,6 +376,7 @@ async function boot() {
   const loader = startLoader();
   if (document.fonts && document.fonts.ready) loader.track(document.fonts.ready);
   if (webglAvailable()) loader.track(loadThree());
+  loader.track(initBackground());
   // Free hosting tiers sleep when idle; say so instead of looking frozen.
   const waking = setTimeout(() => {
     const note = document.querySelector('#preloader .pl-note');

@@ -1,17 +1,19 @@
 /**
- * Interactive 3D scene (three.js), inspired by studio landing pages:
- * a cluster of glossy shapes held together by soft springs that scatter away
- * from the cursor, with a few ribbons flowing through the space.
+ * Site-wide 3D background (three.js).
  *
- * mountScene(canvas, options) -> Promise<{ stop(), ready }>
- *   options.palette   array of hex colours for the shapes
- *   options.count     number of shapes
- *   options.ribbons   number of ribbons
- *   options.offsetX   shift the cluster horizontally (-1..1 of the view)
- *   options.scale     overall size of the cluster
+ * One fixed, full-viewport scene sits behind every page: a cluster of glossy
+ * shapes held together by soft springs, a few ribbons flowing through it, and
+ * a liquid ripple that follows the cursor (a GPU wave simulation used to bend
+ * the rendered image, like studio landing pages do).
  *
- * Performance: device pixel ratio is capped, rendering pauses when the canvas
- * is off-screen or the tab is hidden, and "reduce motion" renders one still frame.
+ *   const bg = await createBackground(canvas)
+ *   bg.setLayout('auth' | 'dashboard' | 'page')   glide the cluster to a new spot
+ *   bg.setTheme(isDark)                           recolour materials
+ *   bg.ready                                      resolves after the first frame
+ *
+ * Performance: DPR capped at 1.5, the ripple runs at quarter resolution,
+ * rendering pauses while the tab is hidden, and "reduce motion" draws a
+ * single still frame without the ripple.
  */
 const THREE_URL = '/vendor/three/build/three.module.min.js';
 let threePromise = null;
@@ -23,107 +25,143 @@ export function webglAvailable() {
     return Boolean(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
   } catch { return false; }
 }
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* Palettes: mostly white, ink and electric blue, chrome, a touch of lime. */
+const PALETTES = {
+  light: { shapes: ['#ffffff', '#ffffff', '#1a2ffb', '#0b0b12', '#c9ccd8', '#ffffff', '#1a2ffb', '#c1ff00'], ribbons: ['#1a2ffb', '#0b0b12', '#c1ff00'] },
+  dark: { shapes: ['#f0f1fa', '#f0f1fa', '#3446ff', '#2b2e3a', '#c9ccd8', '#f0f1fa', '#3446ff', '#c1ff00'], ribbons: ['#3446ff', '#f0f1fa', '#c1ff00'] }
+};
 
-/** A tiny studio "room" used as an environment map so materials get soft reflections. */
+/* Where the cluster sits for each layout, in fractions of the view's half size. */
+const LAYOUTS = {
+  wide: { auth: { x: 0.3, y: 0.02, s: 1 }, dashboard: { x: 0.62, y: 0.34, s: 0.74 }, page: { x: 0.92, y: -0.78, s: 0.58 } },
+  tall: { auth: { x: 0.05, y: -0.42, s: 0.7 }, dashboard: { x: 0.55, y: 0.62, s: 0.5 }, page: { x: 0.8, y: -0.85, s: 0.45 } }
+};
+
+/** A small studio "room" used as an environment map for soft reflections. */
 function studioEnvironment(THREE, renderer) {
   const scene = new THREE.Scene();
-  const room = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), new THREE.MeshBasicMaterial({ color: 0x8890a8, side: THREE.BackSide }));
-  scene.add(room);
-  const panel = (w, h, x, y, z, ry, rx, intensity) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1).multiplyScalar(intensity) }));
-    m.position.set(x, y, z); m.rotation.y = ry; m.rotation.x = rx;
-    scene.add(m);
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), new THREE.MeshBasicMaterial({ color: 0x8a90a8, side: THREE.BackSide })));
+  const panel = (w, h, x, y, z, ry, rx, k) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1).multiplyScalar(k) }));
+    m.position.set(x, y, z); m.rotation.y = ry; m.rotation.x = rx; scene.add(m);
   };
-  panel(6, 2, 0, 4.9, 0, 0, Math.PI / 2, 4);       // ceiling strip
-  panel(3, 5, -4.9, 0.5, 0, Math.PI / 2, 0, 2.2);  // left softbox
-  panel(3, 5, 4.9, 0.5, 1, -Math.PI / 2, 0, 1.4);  // right softbox
-  panel(5, 2, 0, -1, -4.9, 0, 0, 1.2);             // back fill
+  panel(6, 2, 0, 4.9, 0, 0, Math.PI / 2, 4);
+  panel(3, 5, -4.9, 0.5, 0, Math.PI / 2, 0, 2.2);
+  panel(3, 5, 4.9, 0.5, 1, -Math.PI / 2, 0, 1.4);
+  panel(5, 2, 0, -1, -4.9, 0, 0, 1.2);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromScene(scene, 0.035).texture;
   pmrem.dispose();
   return env;
 }
 
-export async function mountScene(canvas, opts = {}) {
-  const THREE = await loadThree();
-  const {
-    palette = ['#ffffff', '#1a2ffb', '#0b0b12', '#c1ff00', '#c9ccd8'],
-    count = 22, ribbons = 3, offsetX = 0.25, scale = 1, ribbonScale = 1, ribbonColors = ['#c1ff00', '#ffffff', '#8832f7']
-  } = opts;
+/* ------------------------------- Shaders -------------------------------- */
+const FULLSCREEN_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(1.75, window.devicePixelRatio || 1));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+// Wave equation on a height field. r = height now, g = height one step ago.
+const RIPPLE_SIM = `
+  precision highp float;
+  uniform sampler2D uState; uniform vec2 uTexel; uniform vec2 uPointer; uniform float uForce; uniform float uAspect;
+  varying vec2 vUv;
+  void main() {
+    vec4 s = texture2D(uState, vUv);
+    float l = texture2D(uState, vUv - vec2(uTexel.x, 0.0)).r;
+    float r = texture2D(uState, vUv + vec2(uTexel.x, 0.0)).r;
+    float d = texture2D(uState, vUv - vec2(0.0, uTexel.y)).r;
+    float u = texture2D(uState, vUv + vec2(0.0, uTexel.y)).r;
+    float h = (l + r + d + u) * 0.5 - s.g;
+    h *= 0.965;                                   // waves fade out within a second or so
+    vec2 diff = (vUv - uPointer) * vec2(uAspect, 1.0);
+    float drop = smoothstep(0.045, 0.0, length(diff));
+    h += drop * uForce;
+    gl_FragColor = vec4(clamp(h, -1.0, 1.0), clamp(s.r, -1.0, 1.0), 0.0, 1.0);
+  }`;
+
+// Bend the rendered scene by the ripple's slope, split colour slightly, add a glint.
+const COMPOSITE = `
+  precision highp float;
+  uniform sampler2D uScene; uniform sampler2D uRipple; uniform vec2 uTexel; uniform float uStrength; uniform float uExposure;
+  varying vec2 vUv;
+  vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+  vec3 toSRGB(vec3 c){ return mix(c * 12.92, 1.055 * pow(c, vec3(1.0/2.4)) - 0.055, step(0.0031308, c)); }
+  void main() {
+    float hl = texture2D(uRipple, vUv - vec2(uTexel.x, 0.0)).r;
+    float hr = texture2D(uRipple, vUv + vec2(uTexel.x, 0.0)).r;
+    float hd = texture2D(uRipple, vUv - vec2(0.0, uTexel.y)).r;
+    float hu = texture2D(uRipple, vUv + vec2(0.0, uTexel.y)).r;
+    vec2 slope = vec2(hr - hl, hu - hd);
+    vec2 offset = slope * uStrength;
+    float len = length(offset);
+    if (len > 0.018) offset *= 0.018 / len;       // cap the bend so it stays liquid, never smeared
+    vec4 cr = texture2D(uScene, vUv + offset * 1.06);
+    vec4 cg = texture2D(uScene, vUv + offset);
+    vec4 cb = texture2D(uScene, vUv + offset * 0.94);
+    vec4 col = vec4(cr.r, cg.g, cb.b, max(max(cr.a, cg.a), cb.a));
+    vec3 n = normalize(vec3(-slope * 2.0, 1.0));
+    float glint = pow(max(dot(n, normalize(vec3(-0.4, 0.5, 0.75))), 0.0), 60.0) * 0.12 * min(1.0, length(slope) * 6.0);
+    vec3 rgb = toSRGB(aces(col.rgb * uExposure));
+    gl_FragColor = vec4(rgb * col.a + vec3(glint) * (0.35 + 0.65 * col.a), clamp(col.a + glint * 0.6, 0.0, 1.0));
+  }`;
+
+export async function createBackground(canvas) {
+  const THREE = await loadThree();
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' });
+  const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+  renderer.setPixelRatio(dpr);
+  renderer.setClearColor(0x000000, 0);
+  const isWebGL2 = renderer.capabilities.isWebGL2;
 
   const scene = new THREE.Scene();
   scene.environment = studioEnvironment(THREE, renderer);
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
   camera.position.set(0, 0, 13);
-
-  const key = new THREE.DirectionalLight(0xffffff, 2.2);
+  const key = new THREE.DirectionalLight(0xffffff, 2.1);
   key.position.set(4, 6, 8);
   scene.add(key, new THREE.AmbientLight(0xffffff, 0.35));
 
   /* ------------------------------ Shapes ------------------------------ */
   const geometries = [
-    new THREE.SphereGeometry(0.62, 48, 32),
-    new THREE.CapsuleGeometry(0.36, 0.9, 12, 32),
-    new THREE.TorusGeometry(0.5, 0.2, 24, 64),
-    new THREE.SphereGeometry(0.42, 40, 28),
-    new THREE.CylinderGeometry(0.42, 0.42, 0.42, 48, 1)
+    new THREE.SphereGeometry(0.62, 48, 32), new THREE.CapsuleGeometry(0.36, 0.9, 12, 32),
+    new THREE.TorusGeometry(0.5, 0.2, 24, 64), new THREE.SphereGeometry(0.42, 40, 28), new THREE.CylinderGeometry(0.42, 0.42, 0.42, 48, 1)
   ];
-  const radii = [0.62, 0.8, 0.7, 0.42, 0.52]; // collision sizes per geometry
-  const materials = palette.map((hex, i) => new THREE.MeshPhysicalMaterial({
-    color: hex,
-    roughness: i === 4 ? 0.12 : 0.22,
-    metalness: i === 4 ? 1 : 0.02,
-    clearcoat: 1, clearcoatRoughness: 0.08,
-    envMapIntensity: 1.15
-  }));
-
+  const radii = [0.62, 0.8, 0.7, 0.42, 0.52];
+  const makeMat = (hex, chrome) => new THREE.MeshPhysicalMaterial({ color: hex, roughness: chrome ? 0.1 : 0.22, metalness: chrome ? 1 : 0.02, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.15 });
+  const materials = PALETTES.light.shapes.map((hex, i) => makeMat(hex, i === 4));
   const group = new THREE.Group();
   scene.add(group);
+  const count = innerWidth < 700 ? 16 : 24;
   const bodies = [];
   for (let i = 0; i < count; i += 1) {
     const g = i % geometries.length;
-    const mesh = new THREE.Mesh(geometries[g], materials[(i * 7 + 3) % materials.length]);
-    const s = (0.7 + Math.random() * 0.55) * scale;
+    const mesh = new THREE.Mesh(geometries[g], materials[(i * 5 + 1) % materials.length]);
+    const s = 0.7 + Math.random() * 0.55;
     mesh.scale.setScalar(s);
-    const dir = new THREE.Vector3().randomDirection().multiplyScalar(2 + Math.random() * 4);
-    mesh.position.copy(dir);
+    mesh.position.copy(new THREE.Vector3().randomDirection().multiplyScalar(2 + Math.random() * 4));
     mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
     group.add(mesh);
     bodies.push({ mesh, r: radii[g] * s, v: new THREE.Vector3(), spin: new THREE.Vector3((Math.random() - 0.5) * 0.01, (Math.random() - 0.5) * 0.01, (Math.random() - 0.5) * 0.01) });
   }
 
   /* ------------------------------ Ribbons ----------------------------- */
-  const ribbonMeshes = [];
-  for (let r = 0; r < ribbons; r += 1) {
-    const segments = 160;
+  const ribbons = PALETTES.light.ribbons.map((hex, r) => {
+    const segments = 180;
     const geo = new THREE.PlaneGeometry(1, 1, segments, 1);
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: ribbonColors[r % ribbonColors.length], side: THREE.DoubleSide, roughness: 0.3, metalness: 0.05,
-      clearcoat: 1, clearcoatRoughness: 0.15, iridescence: 0.6, iridescenceIOR: 1.3, envMapIntensity: 1
-    });
+    const mat = new THREE.MeshPhysicalMaterial({ color: hex, side: THREE.DoubleSide, roughness: 0.3, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.15, iridescence: 0.5, iridescenceIOR: 1.3 });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.scale.setScalar(ribbonScale);
-    group.add(mesh); // ribbons follow the cluster's position
-    ribbonMeshes.push({ mesh, geo, segments, phase: r * 2.1, tilt: (r - 1) * 0.9, width: 0.2 + r * 0.06 });
-  }
+    mesh.scale.setScalar(1.05);
+    group.add(mesh);
+    return { mesh, geo, segments, phase: r * 2.1, tilt: (r - 1) * 0.9, width: 0.16 + r * 0.05 };
+  });
   const pos = new THREE.Vector3(), next = new THREE.Vector3(), tangent = new THREE.Vector3(), normal = new THREE.Vector3(), up = new THREE.Vector3(0, 0, 1);
-  // Centre-line of a ribbon: a long, slowly breathing Lissajous curve.
   const ribbonPoint = (t, time, rb, out) => {
     const a = t * Math.PI * 2;
-    out.set(
+    return out.set(
       Math.cos(a) * 5.6 + Math.sin(a * 2 + time * 0.3 + rb.phase) * 0.8,
       Math.sin(a * 2 + rb.phase) * 1.7 + Math.cos(time * 0.25 + a) * 0.4 + rb.tilt * 0.6,
       Math.sin(a) * 2.6 + Math.cos(a * 3 + time * 0.2) * 0.6
     );
-    return out;
   };
   const updateRibbon = (rb, time) => {
     const attr = rb.geo.attributes.position;
@@ -133,12 +171,8 @@ export async function mountScene(canvas, opts = {}) {
       ribbonPoint(t, time, rb, pos);
       ribbonPoint(t + 0.002, time, rb, next);
       tangent.subVectors(next, pos).normalize();
-      normal.crossVectors(tangent, up).normalize();
-      const twist = Math.sin(t * 9 + time * 0.6) * 0.9;
-      normal.applyAxisAngle(tangent, twist);
-      // Taper at both ends so the ribbon looks like it is passing through.
-      const taper = Math.sin(Math.PI * i / rb.segments);
-      const w = rb.width * taper;
+      normal.crossVectors(tangent, up).normalize().applyAxisAngle(tangent, Math.sin(t * 9 + time * 0.6) * 0.9);
+      const w = rb.width * Math.sin(Math.PI * i / rb.segments);
       attr.setXYZ(i, pos.x + normal.x * w, pos.y + normal.y * w, pos.z + normal.z * w);
       attr.setXYZ(i + n, pos.x - normal.x * w, pos.y - normal.y * w, pos.z - normal.z * w);
     }
@@ -146,54 +180,88 @@ export async function mountScene(canvas, opts = {}) {
     rb.geo.computeVertexNormals();
   };
 
+  /* --------------------------- Ripple targets -------------------------- */
+  const halfFloat = isWebGL2 || renderer.extensions.has('OES_texture_half_float');
+  const rippleOn = halfFloat && !reducedMotion();
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  const postScene = new THREE.Scene();
+  postScene.add(quad);
+  const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  let sceneRT, simA, simB, simMat, compMat;
+  // Nearest filtering: the simulation must read exact neighbouring cells or it becomes unstable.
+  const simOpts = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false };
+  if (rippleOn) {
+    sceneRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: isWebGL2 ? 4 : 0 });
+    simA = new THREE.WebGLRenderTarget(1, 1, simOpts);
+    simB = new THREE.WebGLRenderTarget(1, 1, simOpts);
+    simMat = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERT, fragmentShader: RIPPLE_SIM, blending: THREE.NoBlending, depthTest: false, depthWrite: false, uniforms: { uState: { value: null }, uTexel: { value: new THREE.Vector2() }, uPointer: { value: new THREE.Vector2(-1, -1) }, uForce: { value: 0 }, uAspect: { value: 1 } } });
+    compMat = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERT, fragmentShader: COMPOSITE, blending: THREE.NoBlending, depthTest: false, depthWrite: false, uniforms: { uScene: { value: null }, uRipple: { value: null }, uTexel: { value: new THREE.Vector2() }, uStrength: { value: 0.045 }, uExposure: { value: 1.05 } } });
+  } else {
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+  }
+
+  /* ------------------------------ Layout ------------------------------ */
+  let layoutName = 'auth';
+  const target = { x: 0, y: 0, s: 1 };
+  const current = { x: 0, y: 0, s: 1, init: false };
+  let halfW = 1, halfH = 1, w = 1, h = 1;
+  const applyLayout = () => {
+    const set = (w / h < 0.9 ? LAYOUTS.tall : LAYOUTS.wide)[layoutName] || LAYOUTS.wide.page;
+    target.x = set.x * halfW; target.y = set.y * halfH; target.s = set.s;
+    if (!current.init) { Object.assign(current, target, { init: true }); }
+  };
+  const resize = () => {
+    w = innerWidth; h = innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z;
+    halfW = halfH * camera.aspect;
+    if (rippleOn) {
+      sceneRT.setSize(Math.floor(w * dpr), Math.floor(h * dpr));
+      const sw = Math.max(64, Math.floor(w / 4)), sh = Math.max(64, Math.floor(h / 4));
+      simA.setSize(sw, sh); simB.setSize(sw, sh);
+      simMat.uniforms.uTexel.value.set(1 / sw, 1 / sh);
+      simMat.uniforms.uAspect.value = w / h;
+      compMat.uniforms.uTexel.value.set(1 / sw, 1 / sh);
+    }
+    applyLayout();
+  };
+  resize();
+  addEventListener('resize', resize);
+
   /* ----------------------------- Pointer ------------------------------ */
   const pointer = new THREE.Vector2(9, 9);
+  const pointerUv = new THREE.Vector2(-1, -1);
+  const lastUv = new THREE.Vector2(-1, -1);
+  let speed = 0, pointerActive = false;
   const pointerWorld = new THREE.Vector3(99, 99, 0);
   const raycaster = new THREE.Raycaster();
   const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-  let pointerActive = false;
-  const host = canvas.parentElement;
-  const onMove = event => {
-    const rect = canvas.getBoundingClientRect();
-    pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+  const onMove = e => {
+    pointer.set((e.clientX / w) * 2 - 1, -(e.clientY / h) * 2 + 1);
+    pointerUv.set(e.clientX / w, 1 - e.clientY / h);
     pointerActive = true;
   };
-  const onLeave = () => { pointerActive = false; };
-  host.addEventListener('pointermove', onMove);
-  host.addEventListener('pointerleave', onLeave);
-
-  /* ------------------------------ Sizing ------------------------------ */
-  const resize = () => {
-    const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    // Keep the cluster a similar visual size on narrow screens.
-    camera.position.z = w / h < 1 ? 13 / Math.max(0.55, w / h) : 13;
-    camera.updateProjectionMatrix();
-    const halfWidth = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z * camera.aspect;
-    group.position.x = halfWidth * offsetX;
-  };
-  resize();
-  const ro = new ResizeObserver(resize);
-  ro.observe(canvas);
+  addEventListener('pointermove', onMove, { passive: true });
+  document.addEventListener('pointerleave', () => { pointerActive = false; });
 
   /* ---------------------------- Simulation ---------------------------- */
   const tmp = new THREE.Vector3();
   const centre = new THREE.Vector3();
   const step = dt => {
     raycaster.setFromCamera(pointer, camera);
-    if (pointerActive && raycaster.ray.intersectPlane(plane, pointerWorld)) pointerWorld.sub(group.position);
+    if (pointerActive && raycaster.ray.intersectPlane(plane, pointerWorld)) { pointerWorld.sub(group.position).divideScalar(group.scale.x || 1); }
     else pointerWorld.set(99, 99, 0);
     for (const b of bodies) {
-      // Spring towards the centre of the cluster.
       tmp.copy(centre).sub(b.mesh.position).multiplyScalar(0.9 * dt);
       b.v.add(tmp);
-      // Push away from the pointer.
       tmp.copy(b.mesh.position).sub(pointerWorld);
       const d = tmp.length();
-      if (d < 2.6) b.v.add(tmp.normalize().multiplyScalar((2.6 - d) * 22 * dt));
+      if (d < 2.6) b.v.add(tmp.normalize().multiplyScalar((2.6 - d) * 20 * dt));
     }
-    // Simple pairwise collisions keep shapes from overlapping.
     for (let i = 0; i < bodies.length; i += 1) {
       for (let j = i + 1; j < bodies.length; j += 1) {
         const a = bodies[i], c = bodies[j];
@@ -201,15 +269,14 @@ export async function mountScene(canvas, opts = {}) {
         const dist = tmp.length() || 0.0001;
         const min = a.r + c.r;
         if (dist < min) {
-          const push = (min - dist) * 0.5;
-          tmp.multiplyScalar(push / dist);
+          tmp.multiplyScalar(((min - dist) * 0.5) / dist);
           a.mesh.position.add(tmp); c.mesh.position.sub(tmp);
           a.v.addScaledVector(tmp, 3); c.v.addScaledVector(tmp, -3);
         }
       }
     }
     for (const b of bodies) {
-      b.v.multiplyScalar(Math.pow(0.12, dt)); // damping
+      b.v.multiplyScalar(Math.pow(0.12, dt));
       b.mesh.position.addScaledVector(b.v, dt);
       b.mesh.rotation.x += b.spin.x + b.v.y * dt * 0.6;
       b.mesh.rotation.y += b.spin.y + b.v.x * dt * 0.6;
@@ -217,48 +284,77 @@ export async function mountScene(canvas, opts = {}) {
     }
   };
 
-  let raf = 0, running = false, last = performance.now(), visible = true;
+  const render = () => {
+    if (!rippleOn) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
+    // 1. advance the ripple field; drops are added along the cursor's path
+    const moved = lastUv.x < 0 ? 0 : pointerUv.distanceTo(lastUv);
+    speed = Math.min(1, speed * 0.85 + moved * 18);
+    lastUv.copy(pointerUv);
+    simMat.uniforms.uState.value = simA.texture;
+    simMat.uniforms.uPointer.value.copy(pointerUv);
+    simMat.uniforms.uForce.value = pointerActive ? speed * 0.18 : 0;
+    quad.material = simMat;
+    renderer.setRenderTarget(simB);
+    renderer.render(postScene, postCam);
+    [simA, simB] = [simB, simA];
+    // 2. render the 3D scene off-screen, 3. bend it through the ripple onto the canvas
+    renderer.setRenderTarget(sceneRT);
+    renderer.clear();
+    renderer.render(scene, camera);
+    compMat.uniforms.uScene.value = sceneRT.texture;
+    compMat.uniforms.uRipple.value = simA.texture;
+    quad.material = compMat;
+    renderer.setRenderTarget(null);
+    renderer.clear();
+    renderer.render(postScene, postCam);
+  };
+
+  let raf = 0, running = false, last = performance.now();
   let firstFrame;
-  const ready = new Promise(resolve => { firstFrame = resolve; });
+  const ready = new Promise(r => { firstFrame = r; });
   const frame = now => {
     const dt = Math.min(0.033, (now - last) / 1000);
     last = now;
     const time = now / 1000;
     step(dt);
+    // Glide towards the layout target and drift with page scroll (parallax).
+    const k = 1 - Math.pow(0.02, dt);
+    current.x += (target.x - current.x) * k;
+    current.y += (target.y - current.y) * k;
+    current.s += (target.s - current.s) * k;
+    const scrollShift = (scrollY / h) * halfH * 0.8;
+    group.position.set(current.x, current.y + scrollShift, 0);
+    group.scale.setScalar(current.s);
     group.rotation.y += dt * 0.05;
-    for (const rb of ribbonMeshes) updateRibbon(rb, time);
-    renderer.render(scene, camera);
+    for (const rb of ribbons) updateRibbon(rb, time);
+    render();
     firstFrame();
     if (running) raf = requestAnimationFrame(frame);
   };
-  const start = () => { if (running || reduced()) return; running = true; last = performance.now(); raf = requestAnimationFrame(frame); };
+  const start = () => { if (running || reducedMotion()) return; running = true; last = performance.now(); raf = requestAnimationFrame(frame); };
   const pause = () => { running = false; cancelAnimationFrame(raf); };
 
-  // Let the cluster settle before the first visible frame.
   for (let i = 0; i < 120; i += 1) step(1 / 60);
-  for (const rb of ribbonMeshes) updateRibbon(rb, 0);
-  renderer.render(scene, camera);
+  for (const rb of ribbons) updateRibbon(rb, 0);
+  group.position.set(current.x, current.y, 0);
+  group.scale.setScalar(current.s);
+  render();
   firstFrame();
-
-  const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; visible && !document.hidden ? start() : pause(); });
-  io.observe(canvas);
-  const onVis = () => (document.hidden || !visible ? pause() : start());
-  document.addEventListener('visibilitychange', onVis);
+  document.addEventListener('visibilitychange', () => (document.hidden ? pause() : start()));
   start();
 
   return {
     ready,
-    stop() {
-      pause();
-      io.disconnect(); ro.disconnect();
-      document.removeEventListener('visibilitychange', onVis);
-      host.removeEventListener('pointermove', onMove);
-      host.removeEventListener('pointerleave', onLeave);
-      geometries.forEach(g => g.dispose());
-      materials.forEach(m => m.dispose());
-      ribbonMeshes.forEach(r => { r.geo.dispose(); r.mesh.material.dispose(); });
-      scene.environment && scene.environment.dispose();
-      renderer.dispose();
+    setLayout(name) {
+      layoutName = name;
+      applyLayout();
+      if (reducedMotion()) { Object.assign(current, target); group.position.set(current.x, current.y, 0); group.scale.setScalar(current.s); render(); }
+    },
+    setTheme(dark) {
+      const p = dark ? PALETTES.dark : PALETTES.light;
+      materials.forEach((m, i) => m.color.set(p.shapes[i]));
+      ribbons.forEach((rb, i) => rb.mesh.material.color.set(p.ribbons[i]));
+      if (!running) render();
     }
   };
 }

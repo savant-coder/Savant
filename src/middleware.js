@@ -147,7 +147,14 @@ async function requireCaptcha(req, res, next) {
 }
 
 /* ------------------------------ Authentication ------------------------------ */
-const USER_COLUMNS = 'id,name,email,role,college,course,city,bio,skills,monthly_budget,email_verified_at,created_at,last_login_at,avatar_id';
+const USER_COLUMNS = 'id,name,email,role,college,course,city,bio,skills,monthly_budget,email_verified_at,created_at,last_login_at,avatar_id,headline,links,resume_id,verified_at';
+
+/** College-looking email domains count as verified students (e.g. .edu, .ac.in, .edu.in). */
+const COLLEGE_DOMAIN = /@([\w-]+\.)*(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/i;
+function verificationOf(u) {
+  if (u.verified_at || COLLEGE_DOMAIN.test(String(u.email || ''))) return 'verified';
+  return u.email_verified_at ? 'email' : null;
+}
 
 /** Shape of the user object sent to the browser (never includes the password hash). */
 function publicUser(u) {
@@ -155,7 +162,8 @@ function publicUser(u) {
     id: u.id, name: u.name, email: u.email, role: u.role, college: u.college, course: u.course,
     city: u.city, bio: u.bio, skills: u.skills, monthlyBudget: Number(u.monthly_budget || 0),
     emailVerified: Boolean(u.email_verified_at), createdAt: u.created_at, lastLoginAt: u.last_login_at,
-    avatarUrl: u.avatar_id ? `/api/media/${u.avatar_id}` : null
+    avatarUrl: u.avatar_id ? `/api/media/${u.avatar_id}` : null,
+    headline: u.headline || '', links: u.links || '', resumeId: u.resume_id || null, verification: verificationOf(u)
   };
 }
 
@@ -192,5 +200,5 @@ function errorHandler(error, req, res, next) {
 
 module.exports = {
   HttpError, asyncRoute, assertValid, securityHeaders, csrfGuard, requireSameOrigin, rateLimit,
-  verifyRecaptcha, requireCaptcha, requireAuth, requireAdmin, publicUser, loadUser, USER_COLUMNS, errorHandler
+  verifyRecaptcha, requireCaptcha, requireAuth, requireAdmin, publicUser, loadUser, USER_COLUMNS, errorHandler, verificationOf
 };

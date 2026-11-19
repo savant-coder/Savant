@@ -49,6 +49,15 @@ Eight database-backed modules: Gigs, Bazaar items, Tutors, Opportunities, Compet
 - Dashboard with stats, upcoming deadlines and a recent activity feed
 - SVG charts (6-month income vs expenses, spending by category) with tooltips
 
+### Hiring, trust and conversations
+- **Application requirements:** posters can require a CV and list the skills they want (Gigs, Opportunities, Startups). The apply form shows which skills match yours and blocks sending without a CV when one is required.
+- **CVs:** PDF only (checked by file signature), up to 2 MB. Only you, and people you sent it to with a request, can open it.
+- **Direct messages:** message any poster about a listing, or anyone from their profile. Accepting a request opens a chat between the person hiring and the person hired, with the listing pinned. Read receipts, unread badges, live updates (3-second polling), and blocking.
+- **Completion and reviews:** either side marks an accepted request complete (a gig becomes Completed, an item Sold), then both rate each other 1 to 5 stars with feedback.
+- **Profiles like LinkedIn:** headline, links, experience, education and certifications, earned badges, reviews and recent listings at `#/u/<id>`. Email stays private.
+- **Badges** are earned from activity: First gig, Gig regular, Gig veteran, Seller, Trusted seller, Tutor, Repeat client, Top rated, Founder, Helpful, Complete profile.
+- **Verification tick:** shown for college email domains (`.edu`, `.ac.in`, `.edu.in`…) or after an admin verifies a student from their profile.
+
 ### Extra and innovative features
 - **Inbox workflow:** send a proposal, enquiry or session request; the owner accepts or declines; contact emails are revealed only after acceptance; the sidebar badge updates live (30-second polling) and shows a notification when new requests arrive
 - **Admin moderation** queue for opportunities and competitions
@@ -64,7 +73,7 @@ Eight database-backed modules: Gigs, Bazaar items, Tutors, Opportunities, Compet
 All colours, spacing, radii, shadows and font sizes are tokens at the top of `public/css/styles.css` (light and dark). The look borrows a creative-studio visual language: a cool off-white canvas, ink and electric blue with lime highlights, oversized Inter Tight headlines, uppercase IBM Plex Mono labels and pill buttons.
 
 - **Module colours:** every module has its own accent (Gigs lime, Bazaar orange, Tutors blue, Opportunities purple, Competitions red, Startups teal, Commons yellow, Money green), applied through `data-kind` to sidebar icons, tags, card top edges and primary buttons.
-- **3D** (`public/js/core/scene3d.js`, three.js served from `/vendor/three`): a cluster of glossy shapes that springs together and scatters away from the cursor, with ribbons flowing through it. It is used on the login page and the dashboard, pauses when off-screen, and falls back to a 2D glow without WebGL.
+- **3D background** (`public/js/core/scene3d.js`, three.js served from `/vendor/three`): one fixed scene behind every page with glossy shapes that scatter from the cursor, flowing ribbons, and a liquid ripple (a GPU wave simulation that bends the image as the cursor moves). The cluster glides to a different spot per page and drifts with scrolling. It pauses when the tab is hidden and is skipped without WebGL.
 - **Loader:** a black screen with odometer-style percentage digits that follow real loading (fonts, 3D engine, session, first frame), then opens onto the page. A blue curtain sweeps between login and the dashboard.
 - **Photos:** up to 5 per listing or post, plus profile pictures, compressed in the browser (which also strips location data) and checked on the server. The top-left logo shows your profile picture.
 - **Shortcuts:** `Ctrl/Cmd+K` search, `N` new post, `G` then a letter to jump (for example `G B` for the Bazaar), `?` for the full list.

@@ -14,7 +14,7 @@ import { mountCaptcha } from '../core/captcha.js';
 import { toast, busy } from '../core/ui.js';
 import { state } from '../core/state.js';
 import { revealWords, marquee, crosses } from '../core/motion.js';
-import { mountHero } from '../core/hero.js';
+import { setBackground } from '../core/hero.js';
 
 const V = window.Validation;
 let onAuthenticated = () => {};
@@ -30,7 +30,6 @@ function themeButton() {
 
 function shell(card) {
   return `<main class="auth">
-    <canvas id="hero-canvas" aria-hidden="true"></canvas>
     <section class="auth-hero">
       <div class="row between"><div class="brand"><span class="brand-mark">S</span>Savant</div><span class="eyebrow" id="hero-count"><span class="dot"></span>Students only</span></div>
       <div class="hero-copy">
@@ -70,8 +69,8 @@ export function renderAuth(view = 'login', data = {}) {
   stopCanvas();
   const views = { login, register, verify, forgot, reset };
   (views[view] || login)(data);
-  const canvas = document.getElementById('hero-canvas');
-  if (canvas) stopCanvas = mountHero(canvas, { offsetX: 0.36, count: 22, scale: 1, ribbonScale: 1.15 });
+  document.documentElement.classList.add('on-auth');
+  setBackground('auth');
   revealWords(document.querySelector('.auth-hero'));
   fillLiveStats();
   window.scrollTo(0, 0);

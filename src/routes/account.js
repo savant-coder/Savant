@@ -17,8 +17,8 @@ router.get('/profile', asyncRoute(async (req, res) => res.json({ user: publicUse
 router.put('/profile', asyncRoute(async (req, res) => {
   const v = assertValid(validateForm(forms.profile, req.body));
   const { rows } = await pool.query(
-    `update public.users set name=$1,college=$2,course=$3,city=$4,bio=$5,skills=$6,updated_at=now() where id=$7 returning ${USER_COLUMNS}`,
-    [v.name, v.college, v.course, v.city, v.bio, v.skills, req.user.id]
+    `update public.users set name=$1,college=$2,course=$3,city=$4,bio=$5,skills=$6,headline=$7,links=$8,updated_at=now() where id=$9 returning ${USER_COLUMNS}`,
+    [v.name, v.college, v.course, v.city, v.bio, v.skills, v.headline || '', v.links || '', req.user.id]
   );
   res.json({ user: publicUser(rows[0]) });
 }));

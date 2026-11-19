@@ -61,6 +61,7 @@ app.use('/api/auth', require('./src/routes/auth'));
 // Everything below requires a signed-in user.
 app.use('/api', requireAuth);
 app.use('/api', require('./src/routes/media').router);
+app.use('/api', require('./src/routes/social').router);
 app.use('/api', require('./src/routes/account'));
 app.use('/api', require('./src/routes/features'));
 app.use('/api', require('./src/routes/resources').router);

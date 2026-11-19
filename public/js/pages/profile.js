@@ -17,6 +17,8 @@ import { profileScore } from './dashboard.js';
 import { updateUser } from '../app.js';
 import { renderAuth } from './auth.js';
 import { avatar, upload } from '../core/images.js';
+import { entryHtml } from './user.js';
+import { badgeList, tick } from '../core/trust.js';
 
 const V = window.Validation;
 const VERSION_FIELDS = [
@@ -53,13 +55,14 @@ async function profileTab(root, reload) {
           <div class="row"><button type="button" class="btn btn-sm" data-avatar-pick>Upload photo</button>${u.avatarUrl ? '<button type="button" class="btn btn-sm btn-ghost btn-danger" data-avatar-remove>Remove</button>' : ''}</div></div>
       </div>
       <form id="profile-form"><div class="form-error" role="alert"></div>
-        ${renderFields(V.forms.profile.filter(f => f.name === 'name'), u, 'edit')}
+        ${renderFields(V.forms.profile.filter(f => ['name', 'headline'].includes(f.name)), u, 'edit')}
         <div class="form-grid">${renderFields(V.forms.profile.filter(f => ['college', 'course', 'city'].includes(f.name)), u, 'edit')}</div>
-        ${renderFields(V.forms.profile.filter(f => ['skills', 'bio'].includes(f.name)), u, 'edit')}
+        ${renderFields(V.forms.profile.filter(f => ['skills', 'links', 'bio'].includes(f.name)), u, 'edit')}
         <div class="row"><button class="btn btn-primary" type="submit">Save profile</button><span class="small muted">${icon('mail', 'icon-sm')} ${esc(u.email)}</span></div>
       </form>
     </div>
     <div class="stack" style="gap:16px">
+      <div class="card"><div class="card-head"><div><h3>Badges</h3><p>Earned from completed gigs, sales, sessions and reviews.</p></div><a class="btn btn-sm" href="#/u/${u.id}">Public profile</a></div><div id="my-badges"><div class="skeleton" style="height:40px"></div></div></div>
       <div class="card"><div class="card-head"><div><h3>Live preview</h3><p>How others see you.</p></div><div id="score-ring">${ring(profileScore(u), 64)}</div></div><div id="preview">${preview(u)}</div></div>
       <div class="card"><div class="card-head"><div><h3>Professional headline</h3><p>Ready to paste into LinkedIn or a resume.</p></div>
         <button class="btn btn-sm" data-copy-headline>${icon('copy', 'icon-sm')}Copy</button></div><p id="headline" class="mono small">${esc(headline(u))}</p></div>
@@ -71,6 +74,7 @@ async function profileTab(root, reload) {
           <button class="btn btn-ghost btn-icon btn-sm btn-danger" data-del-version aria-label="Delete version">${icon('trash', 'icon-sm')}</button></div>`).join('') || '<p class="small muted">No saved versions yet.</p>'}</div></div>
     </div></div>`;
 
+  get('/api/profile/badges').then(({ badges }) => { const slot = root.querySelector('#my-badges'); if (slot) slot.innerHTML = badgeList(badges); }).catch(() => {});
   const form = $('#profile-form', root);
   // Live preview updates while typing.
   form.addEventListener('input', () => {
@@ -208,8 +212,85 @@ function accountTab(root) {
   });
 }
 
+
+/* ------------------------------ Background tab ------------------------------ */
+const ENTRY_COPY = {
+  experience: { title: 'Experience', add: 'Add experience', titleLabel: 'Role', orgLabel: 'Company or club', fieldLabel: 'Type (internship, part-time…)' },
+  education: { title: 'Education', add: 'Add education', titleLabel: 'Degree or school level', orgLabel: 'School or college', fieldLabel: 'Field of study' },
+  certification: { title: 'Licences and certifications', add: 'Add certification', titleLabel: 'Certificate name', orgLabel: 'Issued by', fieldLabel: 'Credential ID' }
+};
+
+function openEntryEditor(type, item, onSaved) {
+  const copy = ENTRY_COPY[type];
+  const fields = V.forms.entry.map(f => f.name === 'title' ? { ...f, label: copy.titleLabel } : f.name === 'org' ? { ...f, label: copy.orgLabel } : f.name === 'field' ? { ...f, label: copy.fieldLabel } : f);
+  const byName = n => fields.filter(f => n.includes(f.name));
+  openModal({
+    title: item ? `Edit ${copy.title.toLowerCase()}` : copy.add,
+    body: `<form id="entry-form"><div class="form-error" role="alert"></div>
+      ${renderFields(byName(['title', 'org']), item || {}, item ? 'edit' : 'create')}
+      <div class="form-grid">${renderFields(byName(['field', 'grade', 'startDate', 'endDate']), item || {}, item ? 'edit' : 'create')}</div>
+      ${renderFields(byName(['url', 'description']), item || {}, item ? 'edit' : 'create')}
+      <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary" type="submit">Save</button></div></form>`,
+    onMount(el, close) {
+      bindForm($('#entry-form', el), fields, {
+        mode: item ? 'edit' : 'create',
+        async onSubmit(values) {
+          item ? await put(`/api/profile/entries/${item.id}`, { ...values, type }) : await post('/api/profile/entries', { ...values, type });
+          close(); toast('Saved.'); onSaved();
+        }
+      });
+    }
+  });
+}
+
+async function backgroundTab(root, reload) {
+  const [{ items }, { user }] = await Promise.all([get('/api/profile/entries'), get('/api/profile/resume')]);
+  const cv = user.resume;
+  const group = type => `<div class="card"><div class="card-head"><div><h3>${ENTRY_COPY[type].title}</h3></div>
+      <button class="btn btn-sm" data-add-entry="${type}">${icon('plus', 'icon-sm')}${ENTRY_COPY[type].add}</button></div>
+      <div class="entries">${items.filter(e => e.type === type).map(e => entryHtml(e, { editable: true })).join('') || '<p class="small muted">Nothing added yet.</p>'}</div></div>`;
+  root.innerHTML = `<div class="profile-grid">
+    <div class="stack" style="gap:16px">${group('experience')}${group('education')}${group('certification')}</div>
+    <div class="stack" style="gap:16px">
+      <div class="card"><div class="card-head"><div><h3>CV</h3><p>Attached when you apply. Some posters require one.</p></div></div>
+        ${cv ? `<a class="cv-chip" href="${esc(cv.url)}" target="_blank" rel="noopener">${icon('layers', 'icon-sm')}<span class="grow">${esc(cv.name)}</span><span class="tiny muted">${Math.round(cv.size / 1024)} KB</span></a>` : '<p class="small muted">No CV yet.</p>'}
+        <div class="row mt"><label class="btn btn-sm">${icon('download', 'icon-sm')}${cv ? 'Replace PDF' : 'Upload PDF'}<input type="file" accept="application/pdf" hidden data-cv-upload></label>
+          ${cv ? '<button class="btn btn-ghost btn-sm btn-danger" data-cv-remove>Remove</button>' : ''}</div>
+        <p class="tiny muted mt">PDF only, up to 2 MB. Only people you apply to can open it.</p></div>
+      <div class="card"><h3 style="margin-bottom:6px">How others see this</h3><p class="small muted">Everything here appears on your public profile.</p>
+        <a class="btn btn-sm mt" href="#/u/${state.user.id}">View public profile ${icon('arrowRight', 'icon-sm')}</a></div>
+    </div></div>`;
+
+  root.addEventListener('click', async event => {
+    const add = event.target.closest('[data-add-entry]');
+    if (add) return openEntryEditor(add.dataset.addEntry, null, reload);
+    const edit = event.target.closest('[data-edit-entry]');
+    if (edit) { const e = items.find(x => x.id === edit.dataset.editEntry); return openEntryEditor(e.type, e, reload); }
+    const remove = event.target.closest('[data-del-entry]');
+    if (remove && await confirmDialog({ title: 'Remove this entry?', message: 'It will disappear from your public profile.', confirmLabel: 'Remove', danger: true })) {
+      try { await del(`/api/profile/entries/${remove.dataset.delEntry}`); toast('Removed.'); reload(); } catch (error) { toast(error.message, 'error'); }
+    }
+    if (event.target.closest('[data-cv-remove]')) {
+      try { const { user: u } = await put('/api/profile/resume', { fileId: null }); updateUser(u); toast('CV removed.'); reload(); } catch (error) { toast(error.message, 'error'); }
+    }
+  });
+  root.querySelector('[data-cv-upload]').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (f.type !== 'application/pdf') return toast('CVs must be PDF files.', 'error');
+    if (f.size > 2 * 1024 * 1024) return toast('That PDF is larger than 2 MB.', 'error');
+    try {
+      const res = await fetch('/api/files', { method: 'POST', credentials: 'same-origin', body: f, headers: { 'Content-Type': 'application/pdf', 'X-File-Name': f.name.slice(0, 120) } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Upload failed.');
+      const { user: u } = await put('/api/profile/resume', { fileId: data.file.id });
+      updateUser(u); toast('CV saved.'); reload();
+    } catch (error) { toast(error.message, 'error'); }
+  });
+}
+
 export async function renderProfile({ el }) {
-  const tabs = [['profile', 'Profile', 'user'], ['security', 'Security', 'shield'], ['account', 'Account', 'alert']];
+  const tabs = [['profile', 'Profile', 'user'], ['background', 'Experience & education', 'graduation'], ['security', 'Security', 'shield'], ['account', 'Account', 'alert']];
   let active = sessionStorage.getItem('os-profile-tab') || 'profile';
   el.innerHTML = `<div class="page-head"><div><h1>Profile & Security</h1><p>Your details, photo and sign-in security.</p></div></div>
     <div class="tabs" role="tablist">${tabs.map(([id, label, i]) => `<button role="tab" data-tab="${id}">${icon(i, 'icon-sm')}${label}</button>`).join('')}</div>
@@ -221,7 +302,7 @@ export async function renderProfile({ el }) {
     $$('[data-tab]', el).forEach(b => { b.classList.toggle('active', b.dataset.tab === id); b.setAttribute('aria-selected', b.dataset.tab === id); });
     const fresh = document.createElement('div');
     fresh.className = 'view-enter';
-    try { await ({ profile: profileTab, security: securityTab, account: accountTab }[id])(fresh, () => show(id)); body.replaceChildren(fresh); }
+    try { await ({ profile: profileTab, background: backgroundTab, security: securityTab, account: accountTab }[id])(fresh, () => show(id)); body.replaceChildren(fresh); }
     catch (error) { toast(error.message, 'error'); }
   };
   el.addEventListener('click', event => { const t = event.target.closest('[data-tab]'); if (t) show(t.dataset.tab); });

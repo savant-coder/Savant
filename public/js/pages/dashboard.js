@@ -8,7 +8,7 @@ import { get } from '../core/api.js';
 import { state } from '../core/state.js';
 import { ring } from '../core/charts.js';
 import { marquee } from '../core/motion.js';
-import { mountHero } from '../core/hero.js';
+
 import { modules, kindLabel, kindIcon, kindRoute } from '../modules.js';
 
 export function profileScore(u) {
@@ -65,18 +65,11 @@ export async function renderDashboard({ el }) {
       </div>
     </section>
 
-    <section class="stage" id="dash-stage">
-      <canvas aria-hidden="true"></canvas>
-      <div class="stage-corner tl eyebrow">${esc(u.college || 'Your campus')}</div>
-      <div class="stage-corner tr eyebrow">${openNow} open · ${s.counts.opportunities + s.counts.competitions} with deadlines</div>
-      <div class="stage-corner bl"><span class="stage-num">${s.counts.gigs}</span><span class="eyebrow">gigs looking for help</span></div>
-      <div class="stage-corner br"><a class="btn btn-sm" href="#/gigs">See gigs ${icon('arrowRight', 'icon-sm')}</a></div>
-    </section>
 
     <div class="grid grid-4 stagger mt">
       ${stat('Requests waiting', s.inbox.pending_received, 'inbox', s.inbox.pending_received ? 'Reply from your Inbox' : 'None right now', '#/inbox', 'is-blue')}
       ${stat('Your listings', myListings, 'layers', myListings ? 'Live across Savant' : 'You have not posted yet', '#/gigs')}
-      ${stat('In this month', money(income), 'trendUp', `${money(income - expense)} after spending`, '#/money', 'is-lime')}
+      ${stat('In this month', money(income), 'trendUp', `${money(income - expense)} after spending`, '#/money', 'is-ink')}
       ${stat('Out this month', money(expense), 'wallet', budget ? `${spentPct}% of your ${money(budget)} budget` : 'No budget set', '#/money')}
     </div>
 
@@ -112,24 +105,42 @@ export async function renderDashboard({ el }) {
         <div class="grow"><div class="title">${esc(a.title)}</div><div class="small muted">${esc(a.who)} · ${esc(kindLabel[a.kind])}</div></div>
         <span class="small muted nowrap">${esc(timeAgo(a.created_at))}</span></a>`).join('') : '<p class="muted small">No posts yet.</p>'}</div>
     </div>`;
+  bindTilt(el);
 
-  // The 3D stage. Returned so the router can stop it when leaving the page.
-  return mountHero(el.querySelector('#dash-stage canvas'), {
-    offsetX: 0.12, count: 26, scale: 0.95, ribbonScale: 0.62,
-    palette: ['#ffffff', '#1a2ffb', '#0b0b12', '#c1ff00', '#d4d7e3'],
-    ribbonColors: ['#1a2ffb', '#c1ff00', '#0b0b12']
-  });
 }
 
-/** One card of the module deck: coloured front, ink back with the live count. */
+/** One card of the deck: ink card, live count, tilts towards the cursor. */
 function playCard(c, i) {
-  const letter = c.title.replace(/^The /, '')[0];
-  const no = String(i + 1).padStart(2, '0');
-  const head = `<div class="play-head"><b>${esc(letter)}</b><span>${no}</span></div>`;
   return `<a class="play-card" href="#/${c.route}" data-kind="${c.kind}" aria-label="${esc(c.title)}: ${c.count} ${c.unit}">
-    <div class="play-face play-front">${head}<div class="play-mid">${icon(c.icon)}${esc(c.title)}</div>${head}</div>
-    <div class="play-face play-back">${head}<div class="play-mid"><b>${c.count}</b><span>${c.unit} · open ${icon('arrowRight', 'icon-sm')}</span></div>${head}</div>
-  </a>`;
+    <div class="play-inner"><span class="play-glow"></span>
+      <div class="play-head"><span>${String(i + 1).padStart(2, '0')}</span><span class="play-dot"></span></div>
+      <div class="play-icon">${icon(c.icon)}</div>
+      <div class="play-foot"><b class="play-count">${c.count}</b><span class="play-unit">${esc(c.unit)}</span><h3>${esc(c.title)}${icon('arrowRight', 'icon-sm')}</h3></div>
+    </div></a>`;
+}
+
+/**
+ * Tilt each card towards the pointer. The hover area is the outer card (which
+ * never moves); only the inner face rotates, so the card cannot slip out from
+ * under the cursor and flicker.
+ */
+function bindTilt(root) {
+  root.querySelectorAll('.play-card').forEach(card => {
+    card.addEventListener('pointermove', e => {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || e.pointerType === 'touch') return;
+      const r = card.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+      card.classList.add('tilting');
+      card.style.setProperty('--ry', `${(px - 0.5) * 14}deg`);
+      card.style.setProperty('--rx', `${(0.5 - py) * 12}deg`);
+      card.style.setProperty('--mx', `${px * 100}%`);
+      card.style.setProperty('--my', `${py * 100}%`);
+    });
+    card.addEventListener('pointerleave', () => {
+      card.classList.remove('tilting');
+      card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg');
+    });
+  });
 }
 
 function stat(label, value, iconName, sub, href, tone = '') {

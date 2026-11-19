@@ -32,7 +32,9 @@
         { name: 'budget', label: 'Budget (₹)', type: 'number', required: true, min: 100, max: 1000000 },
         { name: 'location', label: 'Location', type: 'text', required: true, minLength: 2, maxLength: 80, default: 'Remote' },
         { name: 'description', label: 'Description', type: 'textarea', required: true, minLength: 20, maxLength: 2000, placeholder: 'What needs to be done, by when, and what skills are needed?' },
-        { name: 'status', label: 'Status', type: 'select', options: ['Open', 'Completed', 'Archived'], editOnly: true, default: 'Open' }
+        { name: 'status', label: 'Status', type: 'select', options: ['Open', 'In progress', 'Completed', 'Archived'], editOnly: true, default: 'Open' },
+        { name: 'requiredSkills', column: 'required_skills', label: 'Skills you are looking for', type: 'text', maxLength: 200, placeholder: 'e.g. Figma, React, Copywriting (comma separated)' },
+        { name: 'requiresResume', column: 'requires_resume', label: 'Applicants must attach a CV', type: 'checkbox' }
       ]
     },
     products: {
@@ -70,7 +72,9 @@
         { name: 'location', label: 'Location', type: 'text', required: true, minLength: 2, maxLength: 80 },
         { name: 'stipend', label: 'Monthly stipend (₹)', type: 'number', required: true, min: 1, max: 1000000 },
         { name: 'deadline', label: 'Application deadline', type: 'date', required: true, notPast: true },
-        { name: 'description', label: 'Description', type: 'textarea', required: true, minLength: 20, maxLength: 2000 }
+        { name: 'description', label: 'Description', type: 'textarea', required: true, minLength: 20, maxLength: 2000 },
+        { name: 'requiredSkills', column: 'required_skills', label: 'Skills you are looking for', type: 'text', maxLength: 200, placeholder: 'e.g. Figma, React, Copywriting (comma separated)' },
+        { name: 'requiresResume', column: 'requires_resume', label: 'Applicants must attach a CV', type: 'checkbox' }
       ]
     },
     competitions: {
@@ -95,7 +99,9 @@
         { name: 'category', label: 'Category', type: 'select', required: true, options: ['EdTech', 'FinTech', 'HealthTech', 'Social impact', 'Consumer', 'SaaS', 'Other'] },
         { name: 'stage', label: 'Stage', type: 'select', required: true, options: ['Idea', 'Prototype', 'Early revenue', 'Scaling'] },
         { name: 'description', label: 'Description', type: 'textarea', required: true, minLength: 20, maxLength: 2000 },
-        { name: 'lookingFor', column: 'looking_for', label: 'Looking for', type: 'text', required: true, minLength: 3, maxLength: 160, placeholder: 'e.g. Designer, mentor, co-founder' }
+        { name: 'lookingFor', column: 'looking_for', label: 'Looking for', type: 'text', required: true, minLength: 3, maxLength: 160, placeholder: 'e.g. Designer, mentor, co-founder' },
+        { name: 'requiredSkills', column: 'required_skills', label: 'Skills you are looking for', type: 'text', maxLength: 200, placeholder: 'e.g. Figma, React, Copywriting (comma separated)' },
+        { name: 'requiresResume', column: 'requires_resume', label: 'Applicants must attach a CV', type: 'checkbox' }
       ]
     },
     posts: {
@@ -140,7 +146,9 @@
       { name: 'college', label: 'College', type: 'text', required: true, minLength: 2, maxLength: 120 },
       { name: 'course', label: 'Course / degree', type: 'text', required: true, minLength: 2, maxLength: 80 },
       { name: 'city', label: 'City', type: 'text', maxLength: 60 },
+      { name: 'headline', label: 'Headline', type: 'text', maxLength: 120, placeholder: 'e.g. Second-year CSE · frontend and UI design' },
       { name: 'skills', label: 'Skills (comma separated)', type: 'text', maxLength: 300, placeholder: 'SQL, Figma, Python' },
+      { name: 'links', label: 'Links (portfolio, GitHub, LinkedIn)', type: 'text', maxLength: 400, placeholder: 'One or more URLs separated by spaces' },
       { name: 'bio', label: 'Bio', type: 'textarea', maxLength: 600, placeholder: 'Two or three lines about what you do and what you are looking for.' }
     ],
     resetPassword: [
@@ -158,6 +166,23 @@
     ],
     comment: [
       { name: 'body', label: 'Comment', type: 'textarea', required: true, minLength: 2, maxLength: 1000 }
+    ],
+    entry: [
+      { name: 'title', label: 'Title', type: 'text', required: true, minLength: 2, maxLength: 120 },
+      { name: 'org', label: 'Organisation', type: 'text', maxLength: 120 },
+      { name: 'field', label: 'Field', type: 'text', maxLength: 120 },
+      { name: 'startDate', label: 'Start', type: 'text', maxLength: 7, placeholder: 'YYYY-MM', monthDate: true },
+      { name: 'endDate', label: 'End', type: 'text', maxLength: 7, placeholder: 'YYYY-MM or blank', monthDate: true },
+      { name: 'grade', label: 'Grade / score', type: 'text', maxLength: 40 },
+      { name: 'url', label: 'Link', type: 'text', maxLength: 300, placeholder: 'https://', url: true },
+      { name: 'description', label: 'Description', type: 'textarea', maxLength: 600 }
+    ],
+    review: [
+      { name: 'rating', label: 'Rating', type: 'number', required: true, min: 1, max: 5 },
+      { name: 'comment', label: 'Feedback', type: 'textarea', maxLength: 600, placeholder: 'What went well? Anything they could do better?' }
+    ],
+    message: [
+      { name: 'body', label: 'Message', type: 'textarea', required: true, minLength: 1, maxLength: 2000 }
     ]
   };
 
@@ -190,6 +215,7 @@
     const value = typeof raw === 'string' ? raw.trim() : raw;
     const empty = value === undefined || value === null || value === '';
     if (field.editOnly && mode === 'create') return '';
+    if (field.type === 'checkbox') return '';
     if (empty) return field.required ? `${field.label} is required.` : '';
 
     switch (field.type) {
@@ -221,6 +247,8 @@
       if (field.minLength && value.length < field.minLength) return `${field.label} must be at least ${field.minLength} characters.`;
       if (field.maxLength && value.length > field.maxLength) return `${field.label} must be at most ${field.maxLength} characters.`;
       if (field.pattern === 'name' && !NAME_RE.test(value)) return `${field.label} can only contain letters, spaces, dots, apostrophes and hyphens.`;
+      if (field.monthDate && !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return `${field.label} must look like 2024-07.`;
+      if (field.url && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(value)) return `${field.label} must be a full link starting with https://`;
     }
     if (field.strong) {
       const failed = passwordChecks.find(c => !c.test(String(raw)));
@@ -243,6 +271,7 @@
       const error = validateField(field, data[field.name], data, mode);
       if (error) errors[field.name] = error;
       let v = data[field.name];
+      if (field.type === 'checkbox') { values[field.name] = v === true || v === 'true' || v === 'on'; continue; }
       if (typeof v === 'string' && field.type !== 'password') v = v.trim();
       if (field.type === 'number' && v !== '' && v !== undefined) v = Number(v);
       if ((v === undefined || v === '') && !field.required) v = field.default !== undefined ? field.default : '';

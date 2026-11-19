@@ -14,6 +14,9 @@ import { toast, openModal, confirmDialog, emptyState, statusBadge, busy } from '
 import { renderFields, bindForm } from '../core/forms.js';
 import { modules } from '../modules.js';
 import { photoPicker, avatar, gallery, bindGalleries } from '../core/images.js';
+import { tick, ratingChip, personLink } from '../core/trust.js';
+import { startChat } from './messages.js';
+import { state } from '../core/state.js';
 
 const V = window.Validation;
 
@@ -47,12 +50,13 @@ function actionsHtml(kind, x) {
       <button class="btn btn-ghost btn-icon btn-sm" data-act="edit" title="Edit" aria-label="Edit">${icon('edit')}</button>
       <button class="btn btn-ghost btn-icon btn-sm btn-danger" data-act="delete" title="Delete" aria-label="Delete">${icon('trash')}</button>`;
   }
-  const closed = ['Completed', 'Sold', 'Archived', 'Closed'].includes(x.status) || (m.deadline && daysLeft(x.deadline).days < 0);
+  const closed = ['Completed', 'Sold', 'Archived', 'Closed', 'In progress'].includes(x.status) || (m.deadline && daysLeft(x.deadline).days < 0);
   const request = x.my_request === 'Pending' ? `<button class="btn btn-sm" disabled>${icon('clock', 'icon-sm')}Request sent</button>`
     : x.my_request === 'Accepted' ? `<a class="btn btn-sm" href="#/inbox" style="color:var(--success)">${icon('checkCircle', 'icon-sm')}Accepted</a>`
     : closed ? `<button class="btn btn-sm" disabled>Closed</button>`
     : `<button class="btn btn-primary btn-sm" data-act="request">${icon('send', 'icon-sm')}${esc(m.request.label)}</button>`;
-  return `${request}<span class="spacer"></span>${save}`;
+  const chat = `<button class="btn btn-ghost btn-icon btn-sm" data-act="message" title="Message ${esc(x.owner_name || 'the poster')}" aria-label="Message the poster">${icon('message')}</button>`;
+  return `${request}<span class="spacer"></span>${chat}${save}`;
 }
 
 export function cardHtml(kind, x) {
@@ -69,7 +73,8 @@ export function cardHtml(kind, x) {
     <div class="top"><h3><button class="link-btn" data-act="view">${esc(titleOf(kind, x))}</button></h3>${priceHtml(kind, x)}</div>
     ${description ? `<p class="desc">${esc(description)}</p>` : ''}
     <div class="meta">${meta}</div>
-    <div class="poster">${avatar(x.owner_name, x.owner_avatar, 'xs')}<span>${esc(x.owner_name || 'Student')}</span><span class="muted">· ${esc(timeAgo(x.created_at))}</span></div>
+    <div class="poster">${avatar(x.owner_name, x.owner_avatar, 'xs')}${personLink(x.owner_id, x.owner_name, x.owner_verification)}${ratingChip(x.owner_rating, x.owner_reviews)}<span class="muted">· ${esc(timeAgo(x.created_at))}</span></div>
+    ${x.requiredSkills || x.requiresResume ? `<div class="wants">${x.requiresResume ? `<span class="want">${icon('layers', 'icon-sm')}CV required</span>` : ''}${String(x.requiredSkills || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 4).map(t => `<span class="want">${esc(t)}</span>`).join('')}</div>` : ''}
     <div class="foot">${actionsHtml(kind, x)}</div>
   </article>`;
 }
@@ -138,22 +143,83 @@ export function openEditor(kind, item, onSaved) {
   });
 }
 
+/**
+ * Choose which CV to send: the one saved on your profile, or a new PDF.
+ * Returns { id(), pending() }.
+ */
+function cvPicker(root) {
+  let fileId = state.user.resumeId || null;
+  let fileName = null;
+  let uploading = false;
+  const draw = () => {
+    root.innerHTML = fileId
+      ? `<div class="cv-chip">${icon('layers', 'icon-sm')}<span class="grow">${esc(fileName || 'CV from your profile')}</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-cv-change>Use a different file</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-cv-clear aria-label="Do not attach">${icon('x', 'icon-sm')}</button></div>`
+      : `<label class="cv-drop">${uploading ? '<span class="spinner"></span> Uploading…' : `${icon('download', 'icon-sm')} Attach a PDF (max 2 MB)`}<input type="file" accept="application/pdf" hidden data-cv-input></label>`;
+  };
+  root.addEventListener('click', e => {
+    if (e.target.closest('[data-cv-clear]')) { fileId = null; draw(); }
+    if (e.target.closest('[data-cv-change]')) { fileId = null; draw(); root.querySelector('[data-cv-input]').click(); }
+  });
+  root.addEventListener('change', async e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (f.type !== 'application/pdf') return toast('CVs must be PDF files.', 'error');
+    if (f.size > 2 * 1024 * 1024) return toast('That PDF is larger than 2 MB.', 'error');
+    uploading = true; draw();
+    try {
+      const res = await fetch('/api/files', { method: 'POST', credentials: 'same-origin', body: f, headers: { 'Content-Type': 'application/pdf', 'X-File-Name': f.name.slice(0, 120) } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Upload failed.');
+      fileId = data.file.id; fileName = data.file.name;
+      // Clear the "attach your CV" error now that one is attached.
+      const field = root.closest('[data-field]');
+      if (field) { field.classList.remove('invalid'); const err = field.querySelector('.field-error'); if (err) err.innerHTML = ''; }
+      const banner = root.closest('form') && root.closest('form').querySelector('.form-error');
+      if (banner) banner.innerHTML = '';
+    } catch (error) { toast(error.message, 'error'); }
+    uploading = false; draw();
+  });
+  draw();
+  return { id: () => fileId, pending: () => uploading };
+}
+
 export function openRequest(kind, x, onSent) {
   const r = modules[kind].request;
   const fields = V.forms.request.map(f => f.name === 'message'
     ? { ...f, label: r.message, placeholder: r.messagePlaceholder }
     : { ...f, label: r.detail, placeholder: r.detailType === 'number' ? 'e.g. 2500' : '' });
+  const wanted = String(x.requiredSkills || '').split(',').map(t => t.trim()).filter(Boolean);
+  const mine = String(state.user.skills || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+  const canAttach = V.resources[kind].fields.some(f => f.name === 'requiresResume') || kind === 'opportunities';
   openModal({
     title: r.title,
     subtitle: `${titleOf(kind, x)}${x.owner_name ? ` · ${x.owner_name}` : ''}`,
-    body: `<form id="request-form"><div class="form-error" role="alert"></div>${renderFields(fields)}
-      <p class="small muted" style="margin:-4px 0 14px">${icon('lock', 'icon-sm')} Your email is shared only if the owner accepts.</p>
+    body: `<form id="request-form" data-kind="${kind}"><div class="form-error" role="alert"></div>
+      ${wanted.length ? `<div class="field"><div class="label">They are looking for</div><div class="skill-tags">${wanted.map(t => `<span class="skill ${mine.includes(t.toLowerCase()) ? 'match' : ''}">${mine.includes(t.toLowerCase()) ? icon('check', 'icon-sm') : ''}${esc(t)}</span>`).join('')}</div>
+        <div class="field-help">${wanted.filter(t => mine.includes(t.toLowerCase())).length} of ${wanted.length} match the skills on your profile.</div></div>
+        <div class="field"><label for="f-applicantSkills">Your relevant skills <span class="hint">Optional</span></label><input id="f-applicantSkills" name="applicantSkills" maxlength="300" value="${esc(state.user.skills || '')}"></div>` : ''}
+      ${renderFields(fields)}
+      ${canAttach ? `<div class="field" data-field="resume"><div class="label">CV ${x.requiresResume ? '<span class="hint">Required by the poster</span>' : '<span class="hint">Optional</span>'}</div><div id="cv-slot"></div><div class="field-error" role="alert"></div></div>` : ''}
+      <p class="small muted" style="margin:-4px 0 14px">${icon('lock', 'icon-sm')} Your email is shared only if the owner accepts. You can message them any time.</p>
       <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary" type="submit">${icon('send', 'icon-sm')}Send</button></div></form>`,
     onMount(el, close) {
+      const cv = canAttach ? cvPicker($('#cv-slot', el)) : null;
+      // Live skills match as the applicant edits their skills.
+      const skillsInput = el.querySelector('[name="applicantSkills"]');
+      if (skillsInput) skillsInput.addEventListener('input', () => {
+        const have = skillsInput.value.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+        el.querySelectorAll('.skill-tags .skill').forEach((chip, i) => chip.classList.toggle('match', have.includes(wanted[i].toLowerCase())));
+        const help = el.querySelector('.skill-tags + .field-help');
+        if (help) help.textContent = `${wanted.filter(t => have.includes(t.toLowerCase())).length} of ${wanted.length} match your skills.`;
+      });
       bindForm($('#request-form', el), fields, {
         busyLabel: 'Sending…',
         async onSubmit(values) {
-          await post('/api/requests', { kind, targetId: x.id, ...values });
+          if (cv && cv.pending()) throw new Error('Wait for the CV to finish uploading.');
+          const resumeId = cv ? cv.id() : null;
+          if (x.requiresResume && !resumeId) { const e = new Error('This poster asks for a CV. Attach one to apply.'); e.fields = { resume: 'Attach your CV.' }; throw e; }
+          await post('/api/requests', { kind, targetId: x.id, ...values, resumeId, applicantSkills: values.applicantSkills });
           close();
           toast('Request sent. You can track it in your Inbox.');
           onSent();
@@ -180,7 +246,7 @@ function openDetail(kind, x, handlers) {
     body: `<div data-kind="${kind}"><div class="row wrap" style="gap:6px;margin-bottom:12px"><span class="badge accent">${esc(m.tag(x))}</span>${statusLine(kind, x)}</div>
       ${gallery(x.images)}
       ${x.description ? `<p style="white-space:pre-wrap;margin:14px 0 12px">${esc(x.description)}</p>` : ''}
-      <div class="poster" style="margin-bottom:6px">${avatar(x.owner_name, x.owner_avatar, 'sm')}<span>${esc(x.owner_name || 'Student')}</span><span class="muted">· posted ${esc(timeAgo(x.created_at))}</span></div>
+      <div class="poster" style="margin-bottom:6px">${avatar(x.owner_name, x.owner_avatar, 'sm')}${personLink(x.owner_id, x.owner_name, x.owner_verification)}${ratingChip(x.owner_rating, x.owner_reviews)}<span class="muted">· posted ${esc(timeAgo(x.created_at))}</span></div>
       <div class="list">${rows}</div>
       <div class="foot row" style="margin-top:18px" data-id="${x.id}" data-kind="${kind}">${actionsHtml(kind, x)}</div></div>`,
     onMount(el, close) { bindGalleries(el); el.addEventListener('click', event => handlers(event, close)); }
@@ -202,6 +268,7 @@ export function handleItemAction(event, store, closeModal) {
   const done = () => { closeModal && closeModal(); store.refresh(); };
 
   if (act === 'view') return openDetail(kind, item, (e, close) => handleItemAction(e, store, close));
+  if (act === 'message') { closeModal && closeModal(); return startChat(item.owner_id, { kind, listingId: item.id }).catch(error => toast(error.message, 'error')); }
   if (act === 'edit') { closeModal && closeModal(); return openEditor(kind, item, () => store.refresh()); }
   if (act === 'request') { closeModal && closeModal(); return openRequest(kind, item, () => store.refresh()); }
   if (act === 'delete') {

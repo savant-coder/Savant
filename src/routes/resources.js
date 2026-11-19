@@ -14,7 +14,7 @@
 const express = require('express');
 const { resources, validateForm } = require('../../shared/validation');
 const { pool } = require('../db');
-const { HttpError, asyncRoute, assertValid } = require('../middleware');
+const { HttpError, asyncRoute, assertValid, verificationOf } = require('../middleware');
 const { withTransaction } = require('../db');
 const { attachImages } = require('./media');
 
@@ -40,6 +40,9 @@ function selectSql(kind, def, where) {
   const extras = [
     "u.name as owner_name",
     "u.avatar_id as owner_avatar",
+    "u.email as owner_email_hidden", "u.email_verified_at as owner_email_verified", "u.verified_at as owner_verified_at",
+    "(select round(avg(rv.rating)::numeric, 1)::float from public.reviews rv where rv.reviewee_id=t.owner_id) as owner_rating",
+    "(select count(*)::int from public.reviews rv where rv.reviewee_id=t.owner_id) as owner_reviews",
     `array(select m.id from public.media m where m.target_kind='${kind}' and m.target_id=t.id order by m.position) as images`,
     "(t.owner_id = $1) as is_mine",
     `exists(select 1 from public.bookmarks b where b.user_id=$1 and b.kind='${kind}' and b.target_id=t.id) as saved`
@@ -71,9 +74,12 @@ const ORDER = {
 /** Convert a database row into the JSON shape the browser expects. */
 function present(kind, row) {
   const out = { ...row, kind };
+  // Map snake_case columns back to the field names used by forms (lookingFor, requiresResume...).
+  for (const f of resources[kind].fields) if (f.column && row[f.column] !== undefined) { out[f.name] = row[f.column]; delete out[f.column]; }
+  out.owner_verification = verificationOf({ email: row.owner_email_hidden, email_verified_at: row.owner_email_verified, verified_at: row.owner_verified_at });
+  delete out.owner_email_hidden; delete out.owner_email_verified; delete out.owner_verified_at;
   out.images = (row.images || []).map(id => `/api/media/${id}`);
   out.owner_avatar = row.owner_avatar ? `/api/media/${row.owner_avatar}` : null;
-  delete out.owner_id;
   if (kind === 'startups') { out.lookingFor = row.looking_for; delete out.looking_for; }
   for (const key of ['budget', 'price', 'rate', 'stipend', 'prize', 'amount', 'rating']) {
     if (out[key] !== undefined && out[key] !== null) out[key] = Number(out[key]);

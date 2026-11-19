@@ -9,6 +9,7 @@ import { get, post, put, del } from '../core/api.js';
 import { toast, openModal, confirmDialog, emptyState } from '../core/ui.js';
 import { renderFields, bindForm } from '../core/forms.js';
 import { photoPicker, avatar, gallery, bindGalleries } from '../core/images.js';
+import { personLink } from '../core/trust.js';
 
 const V = window.Validation;
 const FIELDS = V.resources.posts.fields;
@@ -23,7 +24,7 @@ function postCard(p) {
       ${gallery(p.images)}
       <div class="foot">
         ${avatar(p.owner_name, p.owner_avatar, 'xs')}
-        <span class="small muted">${esc(p.owner_name)} · ${esc(timeAgo(p.created_at))}</span>
+        <span class="small">${personLink(p.owner_id, p.owner_name, p.owner_verification)} <span class="muted">· ${esc(timeAgo(p.created_at))}</span></span>
         <span class="spacer"></span>
         <button class="btn btn-ghost btn-sm" data-act="open">${icon('message', 'icon-sm')}${plural(p.comment_count, 'comment')}</button>
         ${p.is_mine ? `<button class="btn btn-ghost btn-icon btn-sm" data-act="edit" aria-label="Edit">${icon('edit')}</button>
