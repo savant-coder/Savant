@@ -437,9 +437,10 @@ create table if not exists public.complaint_notifications (
   last_error text,
   updated_at timestamptz not null default now()
 );
-\n-- Backfill active accepted peer-to-peer requests without duplicating existing arrangements.
+-- Backfill active accepted peer-to-peer requests without duplicating existing arrangements.
+-- Gigs: the poster (owner) hires the applicant and pays them, so the poster is the payer.
 insert into public.payment_arrangements(request_source,request_id,kind,payer_id,payee_id)
-select 'proposals',r.id,'gigs',r.user_id,g.owner_id from public.proposals r join public.gigs g on g.id=r.target_id
+select 'proposals',r.id,'gigs',g.owner_id,r.user_id from public.proposals r join public.gigs g on g.id=r.target_id
 where r.status='Accepted' and r.target_kind='gigs' and r.user_id<>g.owner_id
 on conflict(request_source,request_id) do nothing;
 insert into public.payment_arrangements(request_source,request_id,kind,payer_id,payee_id)
@@ -460,3 +461,10 @@ alter table public.complaint_attachments enable row level security;
 alter table public.complaint_notifications enable row level security;
 
 insert into public.payment_status_events(arrangement_id,actor_id,to_status,created_at) select a.id,a.payee_id,'Awaiting Payment',a.created_at from public.payment_arrangements a where not exists(select 1 from public.payment_status_events e where e.arrangement_id=a.id);
+
+-- Fix: earlier code recorded gig payments the wrong way round (applicant as payer).
+-- Swap them back while nothing has been reported yet; later states are left for review.
+update public.payment_arrangements a set payer_id=a.payee_id, payee_id=a.payer_id, updated_at=now()
+from public.proposals r join public.gigs g on g.id=r.target_id
+where a.kind='gigs' and a.request_source='proposals' and a.request_id=r.id
+  and a.payer_id=r.user_id and a.payee_id=g.owner_id and a.status='Awaiting Payment';
