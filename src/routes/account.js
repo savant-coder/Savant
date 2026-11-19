@@ -10,7 +10,7 @@ const { forms, validateForm } = require('../../shared/validation');
 const { pool } = require('../db');
 const mailer = require('../mailer');
 const config = require('../config');
-const { HttpError, asyncRoute, assertValid, requireSameOrigin, publicUser, USER_COLUMNS, requireSameOrigin, rateLimit } = require('../middleware');
+const { HttpError, asyncRoute, assertValid, requireSameOrigin, publicUser, USER_COLUMNS, rateLimit } = require('../middleware');
 
 const router = express.Router();
 const googleLinkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
