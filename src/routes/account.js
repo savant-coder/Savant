@@ -10,9 +10,10 @@ const { forms, validateForm } = require('../../shared/validation');
 const { pool } = require('../db');
 const mailer = require('../mailer');
 const config = require('../config');
-const { HttpError, asyncRoute, assertValid, requireSameOrigin, publicUser, USER_COLUMNS } = require('../middleware');
+const { HttpError, asyncRoute, assertValid, requireSameOrigin, publicUser, USER_COLUMNS, requireSameOrigin, rateLimit } = require('../middleware');
 
 const router = express.Router();
+const googleLinkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
 
 
 router.get('/account/google', asyncRoute(async (req, res) => {
@@ -20,7 +21,7 @@ router.get('/account/google', asyncRoute(async (req, res) => {
   res.json({ linked: Boolean(rows[0]?.google_sub) });
 }));
 
-router.post('/account/google/start', asyncRoute(async (req, res) => {
+router.post('/account/google/start', googleLinkLimiter, requireSameOrigin, asyncRoute(async (req, res) => {
   const password = String(req.body.password || '');
   if (!password || password.length > 200) throw new HttpError(400, 'Enter your Savant password to continue.');
   const { rows } = await pool.query('select password_hash,google_sub from public.users where id=$1', [req.user.id]);
