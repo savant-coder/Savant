@@ -295,6 +295,22 @@ export function updateUser(user) {
 
 async function boot() {
   initAuth(enterApp);
+  const oauthParams = new URLSearchParams(location.search);
+  const googleVerify = oauthParams.get('googleVerify') === '1' ? {
+    email: oauthParams.get('email') || '',
+    expiresInSeconds: Number(oauthParams.get('seconds')) || 600,
+    resendInSeconds: Number(oauthParams.get('resend')) || 60,
+    devCode: oauthParams.get('devCode') || ''
+  } : null;
+  const googleResult = oauthParams.get('google');
+  const googleError = oauthParams.get('authError');
+  const googleMessages = {
+    google_state: 'Google sign-in expired or could not be verified. Please try again.',
+    google_invalid: 'Google could not verify this sign-in. Please try again.',
+    google_existing: 'If you already have a Savant account with this email, sign in first and link Google in Profile & Security.',
+    google_link: 'Google could not be linked. Sign in again and retry from Profile & Security.'
+  };
+  if (oauthParams.size) history.replaceState(null, '', location.pathname + location.hash);
   setUnauthorizedHandler(() => {
     if (!state.user) return;
     state.user = null;
@@ -304,12 +320,19 @@ async function boot() {
   try {
     state.config = await get('/api/config');
     const { user } = await get('/api/auth/me');
-    if (user) return enterApp(user);
+    if (user) {
+      enterApp(user);
+      if (googleResult === 'linked') toast('Google account linked successfully.');
+      if (googleError) toast(googleMessages[googleError] || 'Google sign-in failed. Please try again.', 'error');
+      return;
+    }
   } catch (error) {
     $('#app').innerHTML = `<div class="content"><div class="notice danger">${icon('alert')}<span>Could not reach the server: ${esc(error.message)}</span></div></div>`;
     return;
   }
-  renderAuth('login');
+  if (googleVerify) renderAuth('verify', { ...googleVerify, googleVerification: true });
+  else renderAuth('login');
+  if (googleError) toast(googleMessages[googleError] || 'Google sign-in failed. Please try again.', 'error');
 }
 
 boot();
