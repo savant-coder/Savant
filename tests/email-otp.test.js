@@ -39,7 +39,7 @@ if (!process.env.TEST_DATABASE_URL) {
     const base = await baseUrl;
     return fetch(base + path, {
       method: options.method || 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.' + ipCounter++, ...(options.cookie ? { cookie: options.cookie } : {}) },
+      headers: { 'content-type': 'application/json', origin: await baseUrl, 'x-forwarded-for': '198.51.100.' + ipCounter++, ...(options.cookie ? { cookie: options.cookie } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {})
     });
   }
