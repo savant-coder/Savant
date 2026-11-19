@@ -5,6 +5,12 @@
 require('dotenv').config();
 
 const isProduction = process.env.NODE_ENV === 'production';
+const emailUser = (process.env.EMAIL_USER || '').trim();
+const emailAppPassword = (process.env.EMAIL_APP_PASSWORD || '').replace(/\s/g, '');
+if (Boolean(emailUser) !== Boolean(emailAppPassword)) {
+  throw new Error('Set both EMAIL_USER and EMAIL_APP_PASSWORD for Gmail SMTP.');
+}
+const gmailConfigured = Boolean(emailUser && emailAppPassword);
 
 // Google's published reCAPTCHA v2 test keys always pass verification. They are
 // only used on localhost so a real deployment can never silently lose bot protection.
@@ -47,11 +53,12 @@ module.exports = {
   appName: 'Savant',
   appUrl: (process.env.APP_URL || '').replace(/\/$/, ''),
   mail: {
-    from: process.env.MAIL_FROM || 'Savant <no-reply@savant.local>',
-    smtpHost: process.env.SMTP_HOST || '',
-    smtpPort: Number(process.env.SMTP_PORT || 587),
-    smtpUser: process.env.SMTP_USER || '',
-    smtpPass: process.env.SMTP_PASS || '',
+    from: process.env.MAIL_FROM || (gmailConfigured ? `Savant <${emailUser}>` : 'Savant <no-reply@savant.local>'),
+    gmailConfigured,
+    smtpHost: gmailConfigured ? 'smtp.gmail.com' : (process.env.SMTP_HOST || ''),
+    smtpPort: gmailConfigured ? 465 : Number(process.env.SMTP_PORT || 587),
+    smtpUser: gmailConfigured ? emailUser : (process.env.SMTP_USER || ''),
+    smtpPass: gmailConfigured ? emailAppPassword : (process.env.SMTP_PASS || ''),
     brevoApiKey: process.env.BREVO_API_KEY || ''
   },
   codes: {
