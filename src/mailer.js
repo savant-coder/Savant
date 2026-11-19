@@ -52,7 +52,9 @@ async function sendMail({ to, subject, text, html }) {
     await smtpTransport().sendMail({ from: config.mail.from, to, subject, text, html });
     return { delivered: true, mode };
   }
-  console.log(`\n[mail:console] To: ${to}\n[mail:console] Subject: ${subject}\n${text}\n`);
+  if (config.isProduction) throw new Error('Email delivery is not configured.');
+  // Never print the recipient, subject, message body, or OTP to server logs.
+  console.info('[mail:console] Email provider is not configured; development code is returned to the browser.');
   return { delivered: false, mode };
 }
 
@@ -112,4 +114,10 @@ async function sendSecurityAlert(user, what) {
   });
 }
 
-module.exports = { mailMode, sendMail, sendVerificationCode, sendPasswordResetCode, sendWelcomeEmail, sendSecurityAlert };
+async function verifySmtp() {
+  if (mailMode() !== 'smtp') return false;
+  await smtpTransport().verify();
+  return true;
+}
+
+module.exports = { mailMode, verifySmtp, sendMail, sendVerificationCode, sendPasswordResetCode, sendWelcomeEmail, sendSecurityAlert };
