@@ -1,28 +1,22 @@
 /**
  * Outgoing email.
  *
- * Delivery is chosen automatically:
- *   1. BREVO_API_KEY set  -> Brevo HTTPS API (works on hosts that block SMTP ports)
- *   2. SMTP_HOST set      -> SMTP via nodemailer (e.g. Gmail with an App Password)
- *   3. neither            -> "console mode": the email is printed to the server log.
- *      Outside production the verification code is also returned to the browser
- *      so the sign-up flow can still be demonstrated without a mail account.
+ * Providers are tried in this order, falling through to the next on failure:
+ *   1. Brevo HTTPS API  (BREVO_API_KEY)   works on hosts that block SMTP ports
+ *   2. SMTP / Gmail     (EMAIL_USER + EMAIL_APP_PASSWORD, or SMTP_HOST)
+ * With neither, development returns the code to the browser ("console mode")
+ * and production refuses to send.
+ *
+ * Why the extra care around SMTP: many hosting platforms (for example Render's
+ * free tier) block outbound SMTP. Nodemailer's default timeouts are ~2 minutes,
+ * which left the sign-up button spinning. We now use short timeouts, force IPv4
+ * (some hosts have no IPv6 route to Gmail), and try port 465 then 587.
  */
+const dns = require('node:dns').promises;
 const nodemailer = require('nodemailer');
 const config = require('./config');
 
-let transport;
-function smtpTransport() {
-  if (!transport) {
-    transport = nodemailer.createTransport({
-      host: config.mail.smtpHost,
-      port: config.mail.smtpPort,
-      secure: config.mail.smtpPort === 465,
-      auth: config.mail.smtpUser ? { user: config.mail.smtpUser, pass: config.mail.smtpPass } : undefined
-    });
-  }
-  return transport;
-}
+const SMTP_TIMEOUT_MS = 10000;
 
 function mailMode() {
   if (config.mail.brevoApiKey) return 'brevo';
@@ -36,26 +30,109 @@ function parseFrom(from) {
   return match ? { name: match[1] || config.appName, email: match[2] } : { name: config.appName, email: from.trim() };
 }
 
-async function sendMail({ to, subject, text, html }) {
-  const mode = mailMode();
-  if (mode === 'brevo') {
-    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: { 'api-key': config.mail.brevoApiKey, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ sender: parseFrom(config.mail.from), to: [{ email: to }], subject, textContent: text, htmlContent: html }),
-      signal: AbortSignal.timeout(10000)
+/** Turn low-level errors into a short, actionable explanation (no secrets). */
+function explain(error) {
+  const code = error.code || error.responseCode || error.name || 'UNKNOWN';
+  const hints = {
+    EAUTH: 'Gmail rejected the login. Check EMAIL_USER and use a 16-character App Password (not your normal password).',
+    535: 'Gmail rejected the login. Check EMAIL_USER and use a 16-character App Password (not your normal password).',
+    ETIMEDOUT: 'Could not reach the mail server in time. Your host probably blocks outgoing SMTP; use BREVO_API_KEY instead.',
+    ECONNECTION: 'Could not connect to the mail server. Your host probably blocks outgoing SMTP; use BREVO_API_KEY instead.',
+    ECONNREFUSED: 'The mail server refused the connection. Your host probably blocks outgoing SMTP; use BREVO_API_KEY instead.',
+    ENETUNREACH: 'No network route to the mail server. Your host probably blocks outgoing SMTP; use BREVO_API_KEY instead.',
+    ESOCKET: 'The connection to the mail server failed. Your host probably blocks outgoing SMTP; use BREVO_API_KEY instead.',
+    EDNS: 'Could not look up the mail server address from this host. Your host may block SMTP; use BREVO_API_KEY instead.',
+    TimeoutError: 'The email API did not respond in time.',
+    TypeError: 'Could not reach the email API from this host (network error).',
+    BREVO_401: 'Brevo rejected the API key. Create a new key in Brevo and update BREVO_API_KEY.',
+    BREVO_400: 'Brevo rejected the message. Make sure MAIL_FROM is a verified sender in Brevo.'
+  };
+  return { code: String(code), hint: hints[code] || error.message || 'Unknown email error.' };
+}
+
+/** Resolve to an IPv4 address so hosts without IPv6 do not hang on Gmail's AAAA record. */
+async function ipv4(host) {
+  try { return (await dns.lookup(host, { family: 4 })).address; } catch { return host; }
+}
+
+async function sendViaSmtp(message) {
+  const ports = config.mail.smtpHost === 'smtp.gmail.com'
+    ? [...new Set([config.mail.smtpPort, 465, 587])]
+    : [config.mail.smtpPort];
+  const address = await ipv4(config.mail.smtpHost);
+  let lastError;
+  for (const port of ports) {
+    const transport = nodemailer.createTransport({
+      host: address,
+      port,
+      secure: port === 465,
+      requireTLS: port !== 465,
+      tls: { servername: config.mail.smtpHost }, // validate the certificate against the real host name
+      auth: config.mail.smtpUser ? { user: config.mail.smtpUser, pass: config.mail.smtpPass } : undefined,
+      connectionTimeout: SMTP_TIMEOUT_MS,
+      greetingTimeout: SMTP_TIMEOUT_MS,
+      socketTimeout: SMTP_TIMEOUT_MS * 2
     });
-    if (!response.ok) throw new Error(`Brevo rejected the email (${response.status}): ${await response.text()}`);
-    return { delivered: true, mode };
+    try {
+      await transport.sendMail({ from: config.mail.from, ...message });
+      return;
+    } catch (error) {
+      lastError = error;
+      // A wrong password will not be fixed by another port.
+      if (error.code === 'EAUTH' || error.responseCode === 535) break;
+    } finally {
+      transport.close();
+    }
   }
-  if (mode === 'smtp') {
-    await smtpTransport().sendMail({ from: config.mail.from, to, subject, text, html });
-    return { delivered: true, mode };
+  throw lastError;
+}
+
+async function sendViaBrevo({ to, subject, text, html }) {
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': config.mail.brevoApiKey, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ sender: parseFrom(config.mail.from), to: [{ email: to }], subject, textContent: text, htmlContent: html }),
+    signal: AbortSignal.timeout(SMTP_TIMEOUT_MS)
+  });
+  if (!response.ok) {
+    const error = new Error(`Brevo responded ${response.status}`);
+    error.code = `BREVO_${response.status}`;
+    throw error;
   }
-  if (config.isProduction) throw new Error('Email delivery is not configured.');
-  // Never print the recipient, subject, message body, or OTP to server logs.
-  console.info('[mail:console] Email provider is not configured; development code is returned to the browser.');
-  return { delivered: false, mode };
+}
+
+/** Send one email, trying each configured provider in turn. */
+async function sendMail({ to, subject, text, html }) {
+  const providers = [];
+  if (config.mail.brevoApiKey) providers.push(['brevo', sendViaBrevo]);
+  if (config.mail.smtpHost) providers.push(['smtp', sendViaSmtp]);
+
+  if (!providers.length) {
+    if (config.isProduction) {
+      const error = new Error('Email delivery is not configured.');
+      error.code = 'NOT_CONFIGURED';
+      throw error;
+    }
+    // Never print the recipient, subject, message body, or OTP to server logs.
+    console.info('[mail:console] Email provider is not configured; development code is returned to the browser.');
+    return { delivered: false, mode: 'console' };
+  }
+
+  const failures = [];
+  for (const [mode, send] of providers) {
+    try {
+      await send({ to, subject, text, html });
+      return { delivered: true, mode };
+    } catch (error) {
+      const info = explain(error);
+      failures.push({ mode, ...info });
+      console.error(`Email via ${mode} failed: ${info.code}. ${info.hint}`);
+    }
+  }
+  const error = new Error(failures.map(f => `${f.mode}: ${f.hint}`).join(' '));
+  error.code = failures[failures.length - 1].code;
+  error.failures = failures;
+  throw error;
 }
 
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -114,10 +191,16 @@ async function sendSecurityAlert(user, what) {
   });
 }
 
+/** Start-up check: can we reach and log in to the SMTP server? */
 async function verifySmtp() {
-  if (mailMode() !== 'smtp') return false;
-  await smtpTransport().verify();
-  return true;
+  if (!config.mail.smtpHost) return false;
+  const transport = nodemailer.createTransport({
+    host: await ipv4(config.mail.smtpHost), port: config.mail.smtpPort, secure: config.mail.smtpPort === 465,
+    tls: { servername: config.mail.smtpHost },
+    auth: config.mail.smtpUser ? { user: config.mail.smtpUser, pass: config.mail.smtpPass } : undefined,
+    connectionTimeout: SMTP_TIMEOUT_MS, greetingTimeout: SMTP_TIMEOUT_MS
+  });
+  try { await transport.verify(); return true; } finally { transport.close(); }
 }
 
-module.exports = { mailMode, verifySmtp, sendMail, sendVerificationCode, sendPasswordResetCode, sendWelcomeEmail, sendSecurityAlert };
+module.exports = { mailMode, explain, verifySmtp, sendMail, sendVerificationCode, sendPasswordResetCode, sendWelcomeEmail, sendSecurityAlert };

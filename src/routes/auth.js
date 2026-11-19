@@ -57,8 +57,9 @@ async function issueCode({ email, name, purpose, payload = {} }) {
   try {
     delivery = await send(email, name, code);
   } catch (error) {
+    // Details are logged by the mailer; the user gets a clear, safe message.
     console.error('Email delivery failed:', error.code || 'provider error');
-    throw new HttpError(502, 'We could not send the email right now. Check the address or try again in a minute.');
+    throw new HttpError(502, 'We could not send the verification email right now. Please try again in a minute. If it keeps failing, contact the site admin.');
   }
   const response = { email, expiresInSeconds: config.codes.ttlMinutes * 60, resendInSeconds: config.codes.resendCooldownSeconds, delivery: delivery.mode };
   // Demo convenience: with no mail provider configured (and never in production),

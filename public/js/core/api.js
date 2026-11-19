@@ -16,15 +16,18 @@ export const setUnauthorizedHandler = fn => { onUnauthorized = fn; };
 
 export async function api(path, { method = 'GET', body, signal } = {}) {
   let response;
+  // Never leave a button spinning forever: give up after 30 seconds.
+  const timeout = AbortSignal.timeout(30000);
   try {
     response = await fetch(path, {
       method,
-      signal,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       credentials: 'same-origin',
       headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
       body: body !== undefined ? JSON.stringify(body) : undefined
     });
   } catch (error) {
+    if (error.name === 'TimeoutError') throw new ApiError('The server took too long to respond. Please try again.', 0);
     if (error.name === 'AbortError') throw error;
     throw new ApiError('Network error. Check your connection and try again.', 0);
   }

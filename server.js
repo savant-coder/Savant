@@ -71,10 +71,10 @@ async function start() {
   app.listen(config.port, () => {
     console.log(`Savant running at http://localhost:${config.port}`);
     console.log(`Email delivery mode: ${mailer.mailMode()}`);
-    if (mailer.mailMode() === 'smtp') {
+    if (config.mail.smtpHost) {
       mailer.verifySmtp()
         .then(() => console.log('SMTP connection verified.'))
-        .catch(error => console.error('SMTP connection check failed:', error.code || 'connection error'));
+        .catch(error => { const info = mailer.explain(error); console.error(`SMTP connection check failed (${info.code}): ${info.hint}`); });
     }
   });
 }

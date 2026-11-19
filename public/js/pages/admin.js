@@ -4,7 +4,7 @@
  */
 import { esc, money, formatDate, timeAgo } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { get, patch } from '../core/api.js';
+import { get, patch, post } from '../core/api.js';
 import { toast, emptyState, busy } from '../core/ui.js';
 import { kindLabel, kindIcon } from '../modules.js';
 
@@ -18,6 +18,11 @@ export async function renderAdmin({ el, isCurrent }) {
         <div class="card stat"><span class="stat-label">${icon('sparkles', 'icon-sm')}New this week</span><div class="value">${data.stats.new_users}</div></div>
         <div class="card stat"><span class="stat-label">${icon('shield', 'icon-sm')}Failed logins (24h)</span><div class="value">${data.stats.failed_logins}</div></div>
       </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>Email delivery</h3><p>Send a test email to yourself to check that verification codes can be delivered from this server.</p></div>
+        <button class="btn btn-sm" data-email-test>${icon('mail', 'icon-sm')}Send test email</button></div>
+        <div id="email-result"></div>
+      </div>
       <h2 class="mt-lg" style="margin-bottom:12px">Moderation queue</h2>
       ${data.items.length ? `<div class="stack stagger">${data.items.map(x => `<article class="card" data-id="${x.id}" data-kind="${x.kind}">
         <div class="row between wrap"><div class="row" style="min-width:0"><span class="list-icon">${icon(kindIcon[x.kind])}</span><div>
@@ -28,6 +33,19 @@ export async function renderAdmin({ el, isCurrent }) {
       </article>`).join('')}</div>` : emptyState({ iconName: 'checkCircle', title: 'All caught up', text: 'There are no submissions waiting for review.' })}`;
   };
   el.addEventListener('click', async event => {
+    const testButton = event.target.closest('[data-email-test]');
+    if (testButton) {
+      const restore = busy(testButton, 'Sending…');
+      const out = el.querySelector('#email-result');
+      try {
+        const r = await post('/api/admin/email-test');
+        out.innerHTML = r.ok
+          ? `<div class="notice success">${icon('checkCircle')}<span>Sent via <b>${esc(r.mode)}</b> to ${esc(r.to)}. Check that inbox (and spam).</span></div>`
+          : `<div class="notice danger">${icon('alert')}<div>${(r.failures || []).map(f => `<div><b>${esc(f.mode || 'email')}</b> (${esc(f.code)}): ${esc(f.hint)}</div>`).join('') || 'No email provider is configured.'}</div></div>`;
+      } catch (error) { out.innerHTML = `<div class="notice danger">${icon('alert')}<span>${esc(error.message)}</span></div>`; }
+      restore();
+      return;
+    }
     const button = event.target.closest('[data-mod]');
     if (!button) return;
     const card = button.closest('[data-id]');

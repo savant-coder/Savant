@@ -11,6 +11,7 @@ const { resources, forms, validateForm } = require('../../shared/validation');
 const { pool } = require('../db');
 const { HttpError, asyncRoute, assertValid, requireAdmin } = require('../middleware');
 const { present, selectSql, visibility, definitionFor } = require('./resources');
+const mailer = require('../mailer');
 
 const router = express.Router();
 
@@ -235,6 +236,21 @@ router.get('/admin/queue', requireAdmin, asyncRoute(async (req, res) => {
       (select count(*) from public.users where created_at > now()-interval '7 days')::int as new_users,
       (select count(*) from public.login_events where success=false and created_at > now()-interval '24 hours')::int as failed_logins`);
   res.json({ items, stats: stats[0] });
+}));
+
+/** Admin diagnostic: send a test email to yourself and report exactly what failed. */
+router.post('/admin/email-test', requireAdmin, asyncRoute(async (req, res) => {
+  try {
+    const result = await mailer.sendMail({
+      to: req.user.email,
+      subject: 'Savant test email',
+      text: 'If you can read this, email delivery from your Savant server works.',
+      html: '<p>If you can read this, email delivery from your Savant server works.</p>'
+    });
+    res.json({ ok: result.delivered, mode: result.mode, to: req.user.email });
+  } catch (error) {
+    res.json({ ok: false, failures: error.failures || [mailer.explain(error)] });
+  }
 }));
 
 router.patch('/admin/:kind/:id', requireAdmin, asyncRoute(async (req, res) => {

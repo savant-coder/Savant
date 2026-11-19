@@ -61,12 +61,20 @@ Eight database-backed modules: Gigs, Bazaar items, Tutors, Opportunities, Compet
 
 ## Email setup
 
-Pick one in `.env`:
+**Important for hosted versions:** many hosting platforms block outgoing SMTP (the protocol Gmail uses), especially on free plans. Gmail then works on `localhost` but not on the live site. If that happens, use Brevo, which sends over normal HTTPS and is never blocked.
 
-1. **Gmail SMTP:** turn on 2-Step Verification on the Google account, create an App Password at <https://myaccount.google.com/apppasswords>, then set `EMAIL_USER=savant8wd@gmail.com` and `EMAIL_APP_PASSWORD` (the 16-character App Password) in `.env`. `MAIL_FROM` defaults to the configured Gmail sender.
-2. **Brevo API:** use this when your host blocks SMTP ports (several free hosting tiers do). Verify your sender address in Brevo and set `BREVO_API_KEY` and `MAIL_FROM`. Gmail credentials take precedence when both Gmail variables are set.
+1. **Brevo API (recommended for hosting):**
+   1. Create a free account at <https://www.brevo.com> (300 emails a day).
+   2. Go to **Senders, Domains & Dedicated IPs → Senders → Add a sender** and add `savant8wd@gmail.com`. Click the confirmation link Brevo emails you.
+   3. Go to **SMTP & API → API Keys → Generate a new API key**.
+   4. On your host, set `BREVO_API_KEY` to that key and `MAIL_FROM=Savant <savant8wd@gmail.com>`, then redeploy.
+2. **Gmail SMTP (works locally, and on hosts that allow SMTP):** turn on 2-Step Verification, create an App Password at <https://myaccount.google.com/apppasswords>, then set `EMAIL_USER=savant8wd@gmail.com` and `EMAIL_APP_PASSWORD` (the 16 characters).
 
-With neither provider configured, the server uses **development-only console mode**: it does not log email contents or OTPs, and the verification code is returned to the browser only outside production. In production with no email provider, email sending fails safely. At startup, SMTP connectivity is checked without printing credentials.
+You can set both. Brevo is tried first and Gmail is used as a fallback. Each attempt gives up after 10 seconds, so a blocked provider can never leave the sign-up button spinning. The server tries Gmail on port 465 and then 587, using IPv4.
+
+**Check it on the live site:** log in as an admin, open **Admin → Email delivery → Send test email**. It sends you a test message, or shows exactly which provider failed and why (for example "your host probably blocks outgoing SMTP" or "Gmail rejected the login"). The same explanation is printed in the server logs at start-up and on every failed send.
+
+With no provider configured, development mode shows the code on screen, and production refuses to send with a clear error.
 
 ## Project structure
 
