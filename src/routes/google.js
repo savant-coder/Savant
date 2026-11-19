@@ -9,7 +9,7 @@ const { OAuth2Client } = require('google-auth-library');
 const config = require('../config');
 const { pool, withTransaction } = require('../db');
 const mailer = require('../mailer');
-const { HttpError, asyncRoute, requireCaptcha, publicUser, loadUser, USER_COLUMNS, rateLimit } = require('../middleware');
+const { HttpError, asyncRoute, requireCaptcha, requireSameOrigin, publicUser, loadUser, USER_COLUMNS, rateLimit } = require('../middleware');
 
 const router = express.Router();
 const oauthLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20 });
@@ -82,7 +82,13 @@ async function verifiedClaims(client, req, stateData, code) {
   return claims;
 }
 
-router.post('/start', oauthLimiter, requireCaptcha, asyncRoute(async (req, res) => {
+router.get('/verification', asyncRoute(async (req, res) => {
+  const pending = req.session.googlePendingVerification;
+  if (!pending) throw new HttpError(404, 'No Google verification is waiting in this session.');
+  res.json(pending);
+}));
+
+router.post('/start', oauthLimiter, requireSameOrigin, requireCaptcha, asyncRoute(async (req, res) => {
   const intent = req.body.intent === 'register' ? 'register' : 'login';
   const client = oauthClient();
   const state = rand(32); const nonce = rand(32);
@@ -96,7 +102,7 @@ router.post('/start', oauthLimiter, requireCaptcha, asyncRoute(async (req, res) 
   res.json({ url });
 }));
 
-router.get('/callback', asyncRoute(async (req, res) => {
+router.get('/callback', oauthLimiter, asyncRoute(async (req, res) => {
   const pending = req.session.googleOAuth;
   delete req.session.googleOAuth;
   await saveSession(req); // one-use state, even if token exchange fails
@@ -144,9 +150,9 @@ router.get('/callback', asyncRoute(async (req, res) => {
   const authoritative = authoritativeGoogleEmail(email, claims.hd);
   if (!authoritative) {
     const verification = await issueGoogleEmailCode(email, { ...profile, passwordHash });
-    const query = new URLSearchParams({ googleVerify: '1', email, seconds: String(verification.expiresInSeconds), resend: String(verification.resendInSeconds) });
-    if (verification.devCode) query.set('devCode', verification.devCode);
-    return res.redirect(`/?${query.toString()}`);
+    req.session.googlePendingVerification = verification;
+    await saveSession(req);
+    return res.redirect('/?googleVerify=1');
   }
   try {
     const user = await withTransaction(async client => {
