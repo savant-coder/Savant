@@ -242,7 +242,7 @@ async function issueOtpForUser(userId, email, client, enforceCooldown = true) {
   await client.query('update public.users set email_otp_hash=$1,email_otp_expires_at=now()+interval \'10 minutes\',email_otp_attempts=0,email_otp_last_sent_at=now() where id=$2', [hashOtp(email, otp), userId]);
   return { send: true, otp };
 }
-app.post('/api/auth/register', otpRateLimit, asyncRoute(async (req, res) => {
+app.post('/api/auth/register', requireSameOrigin, otpRateLimit, asyncRoute(async (req, res) => {
   const body = req.body, basic = validate(body, ['name', 'email', 'password', 'college', 'course']);
   if (basic) return res.status(400).json({ error: basic });
   if (!emailOk(body.email)) return res.status(400).json({ error: 'Enter a valid email address.' });
@@ -274,7 +274,7 @@ app.post('/api/auth/register', otpRateLimit, asyncRoute(async (req, res) => {
     throw error;
   } finally { client?.release(); }
 }));
-app.post('/api/auth/verify-email', otpRateLimit, asyncRoute(async (req, res) => {
+app.post('/api/auth/verify-email', requireSameOrigin, otpRateLimit, asyncRoute(async (req, res) => {
   const email = clean(req.body.email || '').toLowerCase(), otp = clean(req.body.otp || '');
   if (!emailOk(email) || !/^\d{6}$/.test(otp)) return res.status(400).json({ error: 'Enter the six-digit code sent to your email.' });
   let client;
@@ -301,7 +301,7 @@ app.post('/api/auth/verify-email', otpRateLimit, asyncRoute(async (req, res) => 
     throw error;
   } finally { client?.release(); }
 }));
-app.post('/api/auth/resend-otp', otpRateLimit, asyncRoute(async (req, res) => {
+app.post('/api/auth/resend-otp', requireSameOrigin, otpRateLimit, asyncRoute(async (req, res) => {
   const email = clean(req.body.email || '').toLowerCase();
   if (!emailOk(email)) return res.status(202).json({ message: 'If this address has a pending verification, a new code will be sent.' });
   let client, issuance;
@@ -318,7 +318,7 @@ app.post('/api/auth/resend-otp', otpRateLimit, asyncRoute(async (req, res) => {
     throw error;
   } finally { client?.release(); }
 }));
-app.post('/api/auth/login', asyncRoute(async (req, res) => {
+app.post('/api/auth/login', requireSameOrigin, asyncRoute(async (req, res) => {
   const body = req.body, basic = validate(body, ['email', 'password', 'captchaToken']);
   if (basic) return res.status(400).json({ error: basic });
   if (!await verifyRecaptcha(body.captchaToken, req.ip, req.hostname)) return res.status(400).json({ error: 'reCAPTCHA verification failed.' });
