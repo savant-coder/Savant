@@ -16,6 +16,7 @@ import { state } from '../core/state.js';
 import { profileScore } from './dashboard.js';
 import { updateUser } from '../app.js';
 import { renderAuth } from './auth.js';
+import { avatar, upload } from '../core/images.js';
 
 const V = window.Validation;
 const VERSION_FIELDS = [
@@ -33,7 +34,7 @@ function browserName(ua = '') {
 
 function preview(u) {
   const skills = String(u.skills || '').split(',').map(s => s.trim()).filter(Boolean);
-  return `<div class="row" style="gap:14px"><span class="avatar lg">${esc(initials(u.name))}</span><div style="min-width:0">
+  return `<div class="row" style="gap:14px">${avatar(u.name, u.avatarUrl, 'lg')}<div style="min-width:0">
       <h2>${esc(u.name || 'Your name')}</h2><p class="muted">${esc([u.course, u.college].filter(Boolean).join(' · ') || 'Course · College')}</p>
       ${u.city ? `<p class="small muted">${icon('mapPin', 'icon-sm')} ${esc(u.city)}</p>` : ''}</div></div>
     <p class="mt" style="white-space:pre-wrap">${esc(u.bio || 'Add a short bio so people know what you do.')}</p>
@@ -46,6 +47,11 @@ async function profileTab(root, reload) {
   root.innerHTML = `<div class="grid grid-2">
     <div class="card pad-lg">
       <div class="card-head"><div><h3>Edit profile</h3><p>Visible on your listings and requests.</p></div></div>
+      <div class="avatar-edit">
+        <label class="avatar-drop" title="Change photo">${avatar(u.name, u.avatarUrl, 'xl')}<input type="file" accept="image/jpeg,image/png,image/webp" hidden data-avatar-input><span class="avatar-overlay">${icon('edit')}</span></label>
+        <div class="stack" style="gap:8px"><b>Profile photo</b><span class="small muted">Shown on your listings, comments and in the top-left corner. JPG, PNG or WebP, up to 5 MB.</span>
+          <div class="row"><button type="button" class="btn btn-sm" data-avatar-pick>Upload photo</button>${u.avatarUrl ? '<button type="button" class="btn btn-sm btn-ghost btn-danger" data-avatar-remove>Remove</button>' : ''}</div></div>
+      </div>
       <form id="profile-form"><div class="form-error" role="alert"></div>
         ${renderFields(V.forms.profile.filter(f => f.name === 'name'), u, 'edit')}
         <div class="form-grid">${renderFields(V.forms.profile.filter(f => ['college', 'course', 'city'].includes(f.name)), u, 'edit')}</div>
@@ -81,7 +87,26 @@ async function profileTab(root, reload) {
       toast('Profile saved.');
     }
   });
+  const avatarInput = root.querySelector('[data-avatar-input]');
+  avatarInput.addEventListener('change', async () => {
+    const file = avatarInput.files[0];
+    if (!file) return;
+    root.querySelector('.avatar-drop').classList.add('busy');
+    try {
+      const { id } = await upload(file, 512);
+      const { user } = await put('/api/profile/avatar', { mediaId: id });
+      updateUser(user);
+      toast('Profile photo updated.');
+      reload();
+    } catch (error) { toast(error.message, 'error'); root.querySelector('.avatar-drop').classList.remove('busy'); }
+  });
   root.addEventListener('click', async event => {
+    if (event.target.closest('[data-avatar-pick]')) return avatarInput.click();
+    if (event.target.closest('[data-avatar-remove]')) {
+      try { const { user } = await put('/api/profile/avatar', { mediaId: null }); updateUser(user); toast('Photo removed.'); reload(); }
+      catch (error) { toast(error.message, 'error'); }
+      return;
+    }
     if (event.target.closest('[data-copy-headline]')) return copyText($('#headline', root).textContent);
     if (event.target.closest('[data-new-version]')) {
       return openModal({
@@ -208,7 +233,7 @@ function accountTab(root) {
 export async function renderProfile({ el }) {
   const tabs = [['profile', 'Profile', 'user'], ['security', 'Security', 'shield'], ['account', 'Account', 'alert']];
   let active = sessionStorage.getItem('os-profile-tab') || 'profile';
-  el.innerHTML = `<div class="page-head"><div><h1>Profile & Security</h1><p>Shape your professional identity and keep your account safe.</p></div></div>
+  el.innerHTML = `<div class="page-head"><div><h1>Profile & Security</h1><p>Your details, photo and sign-in security.</p></div></div>
     <div class="tabs" role="tablist">${tabs.map(([id, label, i]) => `<button role="tab" data-tab="${id}">${icon(i, 'icon-sm')}${label}</button>`).join('')}</div>
     <div id="tab-body"></div>`;
   const body = $('#tab-body', el);
