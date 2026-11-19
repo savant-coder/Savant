@@ -6,10 +6,10 @@ This project uses the merged OnlyStudents UI with an Express backend and Supabas
 
 1. Install Node.js 18+.
 2. In Supabase, create a project and copy its PostgreSQL connection string from **Project Settings → Database → Connection string**.
-3. Open Supabase **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql).
+3. Open Supabase **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql). For an existing database, run [`supabase/migrations/20261119_email_otp_verification.sql`](supabase/migrations/20261119_email_otp_verification.sql) once instead.
 4. Copy `.env.example` to `.env` and fill in `DATABASE_URL` and a random `SESSION_SECRET` of at least 32 characters.
 5. On `localhost`, the server uses Google's published reCAPTCHA v2 test keys if neither CAPTCHA key is set. These keys always pass verification and are only for demos. For any other host, set your own `RECAPTCHA_SITE_KEY` and `RECAPTCHA_SECRET_KEY` environment variables.
-6. Optionally configure SMTP. Without SMTP, the server logs a simulated welcome email instead.
+6. Set `EMAIL_USER=savant8wd@gmail.com`, a Gmail App Password as `EMAIL_APP_PASSWORD`, and a random `OTP_HASH_SECRET` (32+ characters). Do not use your normal Google password.
 7. Install and run:
 
 ```bash
@@ -22,12 +22,17 @@ Open <http://localhost:3000>.
 ## Security model
 
 - Passwords are hashed with bcrypt using 12 salt rounds.
+- New accounts remain signed out until their six-digit, 10-minute email code is verified. The database stores only an HMAC-SHA256 code hash; OTP attempts are limited to five and resend has a 60-second cooldown.
 - Sessions use `express-session` with the PostgreSQL-backed `connect-pg-simple` store.
 - Session cookies are HTTP-only, SameSite=Lax, and Secure in production.
 - Registration and login render Google reCAPTCHA v2 after the API is ready and require a token that the server verifies with Google before continuing. CAPTCHA load failures are shown on the form; failed or timed-out server verification is rejected.
 - The test-key fallback is limited to localhost, including when `NODE_ENV=production`; configure real keys registered for any deployed domain.
 - SQL queries use parameters; database writes enforce authenticated ownership checks.
-- `DATABASE_URL`, `SESSION_SECRET`, SMTP credentials, and the reCAPTCHA secret must stay server-side and must never be committed.
+- `DATABASE_URL`, `SESSION_SECRET`, Gmail App Password, `OTP_HASH_SECRET`, and the reCAPTCHA secret must stay server-side and must never be committed.
+
+## Email verification
+
+After a new account is registered, Savant emails a six-digit code to verify the address. Users can paste the code, retry incorrect attempts up to five times per code, or request another code after the 60-second cooldown. Existing users are treated as verified by the migration default. Gmail SMTP connectivity is checked at startup when both email environment variables are configured; diagnostics report connection status only and do not print credentials.
 
 ## Account deletion
 
