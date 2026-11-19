@@ -121,8 +121,11 @@ if (!process.env.TEST_DATABASE_URL) {
     assert.equal(response.status, 302);
     const location = new URL(response.location, base);
     assert.equal(location.searchParams.get('googleVerify'), '1');
+    assert.equal(location.searchParams.has('email'), false);
+    const pending = await call('GET', '/api/auth/google/verification');
+    assert.equal(pending.data.email, email);
     assert.equal((await pool.query('select 1 from public.users where email=$1', [email])).rowCount, 0);
-    const code = location.searchParams.get('devCode');
+    const code = pending.data.devCode;
     assert.match(code, /^\d{6}$/);
     const verified = await call('POST', '/api/auth/verify-email', { email, code });
     assert.equal(verified.status, 201, JSON.stringify(verified.data));
