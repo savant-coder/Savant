@@ -11,6 +11,7 @@ import { toast, openModal, skeletonPage } from './core/ui.js';
 import { state } from './core/state.js';
 import { initAuth, renderAuth } from './pages/auth.js';
 import { modules, routeToKind, kindLabel, kindIcon, kindRoute } from './modules.js';
+import { preloader, scrollIndicator, revealWords, roll } from './core/motion.js';
 import { renderDashboard } from './pages/dashboard.js';
 import { renderListings } from './pages/listings.js';
 import { renderCommons } from './pages/commons.js';
@@ -21,6 +22,9 @@ import { renderProfile } from './pages/profile.js';
 import { renderAdmin } from './pages/admin.js';
 
 /* --------------------------------- Routes --------------------------------- */
+/** Routes that are not listing modules but still carry a module colour. */
+const NAV_KIND = { commons: 'posts', money: 'transactions' };
+
 const NAV = [
   { section: 'Workspace' },
   { route: 'dashboard', label: 'Dashboard', icon: 'home' },
@@ -79,7 +83,7 @@ function renderShell() {
         <div class="topbar-actions">
           <button class="btn btn-ghost btn-icon" data-action="theme" aria-label="Toggle dark mode" title="Toggle dark mode">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>
           <a class="btn btn-ghost btn-icon" href="#/inbox" aria-label="Inbox" title="Inbox">${icon('inbox')}</a>
-          <button class="btn btn-primary" data-action="quick-create">${icon('plus', 'icon-sm')}<span class="hide-sm">Create</span></button>
+          <button class="btn btn-ink" data-action="quick-create">${icon('plus', 'icon-sm')}<span class="hide-sm">Create</span></button>
         </div>
       </header>
       <main class="content" id="content" tabindex="-1"></main>
@@ -94,7 +98,7 @@ function renderNav() {
   const route = currentRoute();
   nav.innerHTML = NAV.filter(n => !n.admin || state.user.role === 'admin').map(n => n.section
     ? `<div class="nav-label">${n.section}</div>`
-    : `<a href="#/${n.route}" class="${route === n.route ? 'active' : ''}" ${route === n.route ? 'aria-current="page"' : ''}>${icon(n.icon)}<span>${n.label}</span>${n.badge && state.badges[n.badge] ? `<span class="count">${state.badges[n.badge]}</span>` : ''}</a>`
+    : `<a href="#/${n.route}" class="${route === n.route ? 'active' : ''}" ${routeToKind[n.route] || NAV_KIND[n.route] ? `data-kind="${routeToKind[n.route] || NAV_KIND[n.route]}"` : ''} ${route === n.route ? 'aria-current="page"' : ''}>${icon(n.icon)}${roll(n.label)}${n.badge && state.badges[n.badge] ? `<span class="count">${state.badges[n.badge]}</span>` : ''}</a>`
   ).join('');
 }
 
@@ -132,9 +136,11 @@ async function renderRoute() {
   try {
     const node = document.createElement('div');
     node.className = 'view-enter';
+    if (kind || NAV_KIND[route]) node.dataset.kind = kind || NAV_KIND[route];
     await page({ el: node, navigate, refreshBadges, isCurrent: () => token === renderToken });
     if (token !== renderToken) return; // user navigated away while loading
     content.replaceChildren(node);
+    revealWords(node, '.page-head h1, .welcome h1, [data-reveal]');
     document.title = `${NAV.find(n => n.route === route)?.label || 'Savant'} · Savant`;
     window.scrollTo({ top: 0 });
   } catch (error) {
@@ -317,9 +323,19 @@ async function boot() {
     renderAuth('login');
     toast('Your session has ended. Please log in again.', 'error');
   });
+  scrollIndicator();
+  const intro = preloader();
+  // Free hosting tiers sleep when idle; tell people why the first load is slow.
+  const waking = setTimeout(() => {
+    if (!state.config.loaded) $('#app').innerHTML = `<div class="auth-panel" style="min-height:100vh"><div class="stack" style="align-items:center;text-align:center">
+      <span class="spinner" style="width:22px;height:22px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite"></span>
+      <h2>Waking up the server…</h2><p class="muted">The free hosting plan sleeps when idle. This can take up to a minute.</p></div></div>`;
+  }, 3500);
   try {
-    state.config = await get('/api/config');
+    state.config = { ...(await get('/api/config')), loaded: true };
     const { user } = await get('/api/auth/me');
+    clearTimeout(waking);
+    await intro;
     if (user) {
       enterApp(user);
       if (googleResult === 'linked') toast('Google account linked successfully.');
@@ -327,6 +343,7 @@ async function boot() {
       return;
     }
   } catch (error) {
+    clearTimeout(waking);
     $('#app').innerHTML = `<div class="content"><div class="notice danger">${icon('alert')}<span>Could not reach the server: ${esc(error.message)}</span></div></div>`;
     return;
   }
