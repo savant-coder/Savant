@@ -65,6 +65,9 @@ if (!process.env.TEST_DATABASE_URL) {
   test('registration, duplicate handling, failed attempts, resend, and successful verification', async () => {
     const email = 'otp-' + crypto.randomUUID() + '@example.test';
     try {
+      const base = await baseUrl;
+      const crossOrigin = await fetch(base + '/api/auth/register', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://attacker.example' }, body: JSON.stringify(registration(email)) });
+      assert.equal(crossOrigin.status, 403, 'cross-origin authentication posts are rejected');
       const register = await request('/api/auth/register', registration(email));
       assert.equal(register.status, 202);
       assert.equal(sentMail.length, 1, 'registration should deliver verification mail');
@@ -117,6 +120,30 @@ if (!process.env.TEST_DATABASE_URL) {
       assert.equal(account.rows[0].email_otp_attempts, 5);
     } finally {
       await pool.query('delete from public.users where email=$1', [email]);
+    }
+  });
+
+
+  test('OTP request limit is enforced per IP across requests', async () => {
+    const ip = '198.51.100.250', base = await baseUrl;
+    const ipHash = crypto.createHmac('sha256', process.env.OTP_HASH_SECRET).update(ip).digest('hex');
+    try {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const response = await fetch(base + '/api/auth/resend-otp', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: base, 'x-forwarded-for': ip },
+          body: JSON.stringify({ email: 'not-an-email' })
+        });
+        assert.equal(response.status, 202);
+      }
+      const limited = await fetch(base + '/api/auth/resend-otp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: base, 'x-forwarded-for': ip },
+        body: JSON.stringify({ email: 'not-an-email' })
+      });
+      assert.equal(limited.status, 429);
+    } finally {
+      await pool.query('delete from public.email_otp_rate_limits where ip_hash=$1', [ipHash]);
     }
   });
 
