@@ -19,6 +19,10 @@ if (!process.env.TEST_DATABASE_URL) {
   const adminEmail = `admin-${id}@example.test`;
   process.env.ADMIN_EMAILS = adminEmail;
   delete process.env.SMTP_HOST;
+  delete process.env.SMTP_USER;
+  delete process.env.SMTP_PASS;
+  delete process.env.EMAIL_USER;
+  delete process.env.EMAIL_APP_PASSWORD;
   delete process.env.BREVO_API_KEY;
 
   const { app, pool } = require('../server');
