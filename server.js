@@ -122,10 +122,10 @@ function mailer() {
 }
 async function sendWelcomeEmail(user) {
   const message = {
-    from: process.env.MAIL_FROM || 'OnlyStudents <no-reply@example.com>',
+    from: process.env.MAIL_FROM || 'Savant <no-reply@example.com>',
     to: user.email,
-    subject: 'Welcome to OnlyStudents',
-    text: `Hi ${user.name},\n\nYour OnlyStudents account has been created. You can now explore opportunities, publish listings and build your professional profile.\n`
+    subject: 'Welcome to Savant',
+    text: `Hi ${user.name},\n\nYour Savant account has been created. You can now explore opportunities, publish listings and build your professional profile.\n`
   };
   const transport = mailer();
   if (transport) await transport.sendMail(message);
@@ -368,7 +368,7 @@ app.use((error, req, res, next) => {
   res.status(500).json({ error: 'Unexpected server error.' });
 });
 if (require.main === module) {
-  app.listen(PORT, () => console.log(`OnlyStudents running at http://localhost:${PORT}`));
+  app.listen(PORT, () => console.log(`Savant running at http://localhost:${PORT}`));
 }
 
 module.exports = { app, pool };
