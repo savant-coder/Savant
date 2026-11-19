@@ -9,9 +9,13 @@ import { icon } from './core/icons.js';
 import { get, post, setUnauthorizedHandler } from './core/api.js';
 import { toast, openModal, skeletonPage } from './core/ui.js';
 import { state } from './core/state.js';
-import { initAuth, renderAuth } from './pages/auth.js';
+import { initAuth, renderAuth, stopAuthScene } from './pages/auth.js';
 import { modules, routeToKind, kindLabel, kindIcon, kindRoute } from './modules.js';
-import { preloader, scrollIndicator, revealWords, roll } from './core/motion.js';
+import { startLoader, pageTransition, scrollIndicator, revealWords, roll } from './core/motion.js';
+import { heroReady } from './core/hero.js';
+import { loadThree, webglAvailable } from './core/scene3d.js';
+import { avatar } from './core/images.js';
+import { enhanceSelects } from './core/select.js';
 import { renderDashboard } from './pages/dashboard.js';
 import { renderListings } from './pages/listings.js';
 import { renderCommons } from './pages/commons.js';
@@ -65,11 +69,11 @@ function renderShell() {
   const u = state.user;
   $('#app').innerHTML = `<div class="shell">
     <aside class="sidebar" id="sidebar" aria-label="Main navigation">
-      <div class="brand"><span class="brand-mark">S</span>Savant</div>
+      <a class="brand brand-link" href="#/profile" title="Your profile">${avatar(u.name, u.avatarUrl, 'brand-avatar')}<span>Savant</span></a>
       <nav class="nav" id="nav"></nav>
       <div class="sidebar-foot">
         <div class="user-chip">
-          <a href="#/profile" class="avatar" aria-label="Your profile">${esc(initials(u.name))}</a>
+          <a href="#/profile" class="chip-avatar" aria-label="Your profile">${avatar(u.name, u.avatarUrl, 'sm')}</a>
           <div class="meta"><div class="name">${esc(u.name)}</div><div class="email">${esc(u.email)}</div></div>
           <button class="btn btn-ghost btn-icon btn-sm" data-action="logout" title="Log out" aria-label="Log out">${icon('logout')}</button>
         </div>
@@ -98,7 +102,7 @@ function renderNav() {
   const route = currentRoute();
   nav.innerHTML = NAV.filter(n => !n.admin || state.user.role === 'admin').map(n => n.section
     ? `<div class="nav-label">${n.section}</div>`
-    : `<a href="#/${n.route}" class="${route === n.route ? 'active' : ''}" ${routeToKind[n.route] || NAV_KIND[n.route] ? `data-kind="${routeToKind[n.route] || NAV_KIND[n.route]}"` : ''} ${route === n.route ? 'aria-current="page"' : ''}>${icon(n.icon)}${roll(n.label)}${n.badge && state.badges[n.badge] ? `<span class="count">${state.badges[n.badge]}</span>` : ''}</a>`
+    : `<a href="#/${n.route}" class="${route === n.route ? 'active' : ''}" ${routeToKind[n.route] || NAV_KIND[n.route] ? `data-kind="${routeToKind[n.route] || NAV_KIND[n.route]}"` : ''} ${route === n.route ? 'aria-current="page"' : ''}>${icon(n.icon)}<span class="nav-text">${n.label}</span>${n.badge && state.badges[n.badge] ? '' : icon('arrowRight', 'icon-sm nav-arrow')}${n.badge && state.badges[n.badge] ? `<span class="count">${state.badges[n.badge]}</span>` : ''}</a>`
   ).join('');
 }
 
@@ -119,6 +123,7 @@ function startBadgePolling() {
 }
 
 let renderToken = 0;
+let pageCleanup = null;
 async function renderRoute() {
   if (!state.user) return;
   const route = currentRoute();
@@ -137,10 +142,13 @@ async function renderRoute() {
     const node = document.createElement('div');
     node.className = 'view-enter';
     if (kind || NAV_KIND[route]) node.dataset.kind = kind || NAV_KIND[route];
-    await page({ el: node, navigate, refreshBadges, isCurrent: () => token === renderToken });
-    if (token !== renderToken) return; // user navigated away while loading
+    const cleanup = await page({ el: node, navigate, refreshBadges, isCurrent: () => token === renderToken });
+    if (token !== renderToken) { if (typeof cleanup === 'function') cleanup(); return; } // user navigated away while loading
+    if (pageCleanup) pageCleanup();
+    pageCleanup = typeof cleanup === 'function' ? cleanup : null;
     content.replaceChildren(node);
     revealWords(node, '.page-head h1, .welcome h1, [data-reveal]');
+    enhanceSelects(node);
     document.title = `${NAV.find(n => n.route === route)?.label || 'Savant'} · Savant`;
     window.scrollTo({ top: 0 });
   } catch (error) {
@@ -251,8 +259,9 @@ async function logout() {
   try { await post('/api/auth/logout'); } catch { /* session may already be gone */ }
   state.user = null;
   clearInterval(badgeTimer);
+  if (pageCleanup) { pageCleanup(); pageCleanup = null; }
   history.replaceState(null, '', location.pathname);
-  renderAuth('login');
+  await pageTransition(() => renderAuth('login'));
   toast('You have been logged out.');
 }
 
@@ -268,7 +277,8 @@ document.addEventListener('click', event => {
     'close-menu': closeMenu,
     palette: openPalette,
     'quick-create': quickCreate,
-    reload: renderRoute
+    reload: renderRoute,
+    'reload-page': () => location.reload()
   }[action] || (() => {}))();
 });
 
@@ -277,11 +287,51 @@ document.addEventListener('keydown', event => {
   if (event.key === '/' && state.user && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) && !$('.modal')) { event.preventDefault(); openPalette(); }
 });
 
+/* ---------------------------- Keyboard shortcuts ---------------------------- */
+// N = new post, G then a letter = jump to a section, ? = list of shortcuts.
+const JUMPS = { d: 'dashboard', i: 'inbox', s: 'saved', g: 'gigs', b: 'bazaar', t: 'tutors', o: 'opportunities', c: 'competitions', u: 'startups', m: 'money', p: 'profile', h: 'commons' };
+let pendingG = 0;
+function showShortcuts() {
+  const label = { d: 'Dashboard', i: 'Inbox', s: 'Saved', g: 'Gig Exchange', b: 'Campus Bazaar', t: 'Tutor Exchange', o: 'Opportunity Radar', c: 'Competition Arena', u: 'Startup Central', m: 'Money Matters', p: 'Profile', h: 'The Commons' };
+  openModal({
+    title: 'Keyboard shortcuts',
+    body: `<div class="list">
+      <div class="list-item"><span class="grow">Search everything</span><kbd>Ctrl</kbd> <kbd>K</kbd></div>
+      <div class="list-item"><span class="grow">New post</span><kbd>N</kbd></div>
+      ${Object.entries(label).map(([k, v]) => `<div class="list-item"><span class="grow">Go to ${esc(v)}</span><kbd>G</kbd> <kbd>${k.toUpperCase()}</kbd></div>`).join('')}
+    </div>`
+  });
+}
+document.addEventListener('keydown', event => {
+  if (!state.user || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable || $('.modal')) return;
+  const key = event.key.toLowerCase();
+  if (pendingG && Date.now() - pendingG < 1200 && JUMPS[key]) { event.preventDefault(); pendingG = 0; return navigate(JUMPS[key]); }
+  pendingG = 0;
+  if (key === 'g') { pendingG = Date.now(); return; }
+  if (key === 'n') { event.preventDefault(); return quickCreate(); }
+  if (event.key === '?') { event.preventDefault(); return showShortcuts(); }
+});
+
+/* ------------------------------- Magnetic CTAs ------------------------------- */
+// Big call-to-action buttons lean a few pixels towards the cursor.
+document.addEventListener('pointermove', event => {
+  const btn = event.target.closest && event.target.closest('.btn-cta');
+  document.querySelectorAll('.btn-cta.magnet').forEach(b => { if (b !== btn) { b.classList.remove('magnet'); b.style.translate = ''; } });
+  if (!btn || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = btn.getBoundingClientRect();
+  const dx = (event.clientX - (r.left + r.width / 2)) / r.width;
+  const dy = (event.clientY - (r.top + r.height / 2)) / r.height;
+  btn.classList.add('magnet');
+  btn.style.translate = `${dx * 10}px ${dy * 8}px`;
+});
+
 window.addEventListener('hashchange', renderRoute);
 
 /* ---------------------------------- Boot ---------------------------------- */
 function enterApp(user, previousLoginAt, isNew) {
   state.user = user;
+  stopAuthScene();
   if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/dashboard');
   renderShell();
   renderRoute();
@@ -293,14 +343,16 @@ function enterApp(user, previousLoginAt, isNew) {
 export function updateUser(user) {
   state.user = user;
   const chip = $('.user-chip');
+  const brand = $('.brand-link');
+  if (brand) brand.innerHTML = `${avatar(user.name, user.avatarUrl, 'brand-avatar')}<span>Savant</span>`;
   if (chip) {
     chip.querySelector('.name').textContent = user.name;
-    chip.querySelector('.avatar').textContent = initials(user.name);
+    chip.querySelector('.chip-avatar').innerHTML = avatar(user.name, user.avatarUrl, 'sm');
   }
 }
 
 async function boot() {
-  initAuth(enterApp);
+  // OAuth callback parameters are consumed immediately to keep codes/emails out of the address bar.
   const oauthParams = new URLSearchParams(location.search);
   const googleVerify = oauthParams.get('googleVerify') === '1' ? {
     email: oauthParams.get('email') || '',
@@ -317,6 +369,8 @@ async function boot() {
     google_link: 'Google could not be linked. Sign in again and retry from Profile & Security.'
   };
   if (oauthParams.size) history.replaceState(null, '', location.pathname + location.hash);
+  // After logging in, sweep a curtain from the login stage into the dashboard.
+  initAuth((user, previousLoginAt, isNew) => pageTransition(() => enterApp(user, previousLoginAt, isNew)));
   setUnauthorizedHandler(() => {
     if (!state.user) return;
     state.user = null;
@@ -324,32 +378,38 @@ async function boot() {
     toast('Your session has ended. Please log in again.', 'error');
   });
   scrollIndicator();
-  const intro = preloader();
-  // Free hosting tiers sleep when idle; tell people why the first load is slow.
+  const loader = startLoader();
+  if (document.fonts && document.fonts.ready) loader.track(document.fonts.ready);
+  if (webglAvailable()) loader.track(loadThree());
+  // Free hosting tiers sleep when idle; say so instead of looking frozen.
   const waking = setTimeout(() => {
-    if (!state.config.loaded) $('#app').innerHTML = `<div class="auth-panel" style="min-height:100vh"><div class="stack" style="align-items:center;text-align:center">
-      <span class="spinner" style="width:22px;height:22px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite"></span>
-      <h2>Waking up the server…</h2><p class="muted">The free hosting plan sleeps when idle. This can take up to a minute.</p></div></div>`;
+    const note = document.querySelector('#preloader .pl-note');
+    if (note && !state.config.loaded) note.textContent = 'Waking up the server · this can take up to a minute';
   }, 3500);
   try {
-    state.config = { ...(await get('/api/config')), loaded: true };
-    const { user } = await get('/api/auth/me');
+    const session = loader.track((async () => {
+      state.config = { ...(await get('/api/config')), loaded: true };
+      return (await get('/api/auth/me')).user;
+    })());
+    const user = await session;
     clearTimeout(waking);
-    await intro;
+    // Render the screen under the loader, wait for its 3D scene's first frame, then lift the curtain.
     if (user) {
       enterApp(user);
       if (googleResult === 'linked') toast('Google account linked successfully.');
       if (googleError) toast(googleMessages[googleError] || 'Google sign-in failed. Please try again.', 'error');
-      return;
-    }
+    } else if (googleVerify) renderAuth('verify', { ...googleVerify, googleVerification: true });
+    else renderAuth('login');
+    await new Promise(r => setTimeout(r, 30));
+    loader.track(heroReady());
+    await loader.finish();
+    if (!user && googleError) toast(googleMessages[googleError] || 'Google sign-in failed. Please try again.', 'error');
   } catch (error) {
     clearTimeout(waking);
-    $('#app').innerHTML = `<div class="content"><div class="notice danger">${icon('alert')}<span>Could not reach the server: ${esc(error.message)}</span></div></div>`;
-    return;
+    await loader.finish();
+    $('#app').innerHTML = `<div class="content"><div class="notice danger">${icon('alert')}<span>Could not reach the server: ${esc(error.message)}</span></div>
+      <button class="btn mt" data-action="reload-page">${icon('refresh', 'icon-sm')}Retry</button></div>`;
   }
-  if (googleVerify) renderAuth('verify', { ...googleVerify, googleVerification: true });
-  else renderAuth('login');
-  if (googleError) toast(googleMessages[googleError] || 'Google sign-in failed. Please try again.', 'error');
 }
 
 boot();
