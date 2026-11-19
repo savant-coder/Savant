@@ -15,6 +15,9 @@ create table if not exists public.users (
   updated_at timestamptz not null default now()
 );
 
+alter table public.users add column if not exists google_sub text;
+create unique index if not exists users_google_sub_unique on public.users(google_sub) where google_sub is not null;
+
 create table if not exists public.gigs (
   id uuid primary key default gen_random_uuid(), owner_id uuid not null references public.users(id) on delete cascade,
   title text not null, category text not null, budget numeric(12,2) not null check (budget > 0), location text not null,

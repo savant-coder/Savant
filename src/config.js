@@ -51,6 +51,11 @@ module.exports = {
   autoMigrate: process.env.AUTO_MIGRATE !== 'false',
   adminEmails: (process.env.ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean),
   appName: 'Savant',
+  google: {
+    clientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+    clientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+    redirectUri: (process.env.GOOGLE_REDIRECT_URI || '').trim()
+  },
   appUrl: (process.env.APP_URL || '').replace(/\/$/, ''),
   mail: {
     from: process.env.MAIL_FROM || (gmailConfigured ? `Savant <${emailUser}>` : 'Savant <no-reply@savant.local>'),
