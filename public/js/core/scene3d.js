@@ -1,15 +1,14 @@
 /**
  * Site-wide 3D background (three.js).
  *
- * One fixed, full-viewport scene sits behind every page: a cluster of glossy
- * shapes held together by soft springs, a few ribbons flowing through it, and
- * a liquid ripple that follows the cursor (a GPU wave simulation used to bend
- * the rendered image, like studio landing pages do).
+ * One fixed, full-viewport scene sits behind every page: glossy shapes that
+ * wander slowly across the whole screen at different depths, ribbons flowing
+ * through the space, and a liquid ripple that follows the cursor (a GPU wave
+ * simulation used to bend the rendered image, like studio landing pages do).
  *
  *   const bg = await createBackground(canvas)
- *   bg.setLayout('auth' | 'dashboard' | 'page')   glide the cluster to a new spot
- *   bg.setTheme(isDark)                           recolour materials
- *   bg.ready                                      resolves after the first frame
+ *   bg.setColors({ accent, highlight, ink, light })   recolour for a colour scheme
+ *   bg.ready                                          resolves after the first frame
  *
  * Performance: DPR capped at 1.5, the ripple runs at quarter resolution,
  * rendering pauses while the tab is hidden, and "reduce motion" draws a
@@ -74,7 +73,7 @@ const RIPPLE_SIM = `
     float h = (l + r + d + u) * 0.5 - s.g;
     h *= 0.965;                                   // waves fade out within a second or so
     vec2 diff = (vUv - uPointer) * vec2(uAspect, 1.0);
-    float drop = smoothstep(0.045, 0.0, length(diff));
+    float drop = smoothstep(0.03, 0.0, length(diff));
     h += drop * uForce;
     gl_FragColor = vec4(clamp(h, -1.0, 1.0), clamp(s.r, -1.0, 1.0), 0.0, 1.0);
   }`;
@@ -131,17 +130,22 @@ export async function createBackground(canvas) {
   const materials = PALETTES.light.shapes.map((hex, i) => makeMat(hex, i === 4));
   const group = new THREE.Group();
   scene.add(group);
-  const count = innerWidth < 700 ? 16 : 24;
+  const count = innerWidth < 700 ? 14 : 22;
   const bodies = [];
   for (let i = 0; i < count; i += 1) {
     const g = i % geometries.length;
     const mesh = new THREE.Mesh(geometries[g], materials[(i * 5 + 1) % materials.length]);
-    const s = 0.7 + Math.random() * 0.55;
+    const s = 0.55 + Math.random() * 0.5;
     mesh.scale.setScalar(s);
-    mesh.position.copy(new THREE.Vector3().randomDirection().multiplyScalar(2 + Math.random() * 4));
     mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
     group.add(mesh);
-    bodies.push({ mesh, r: radii[g] * s, v: new THREE.Vector3(), spin: new THREE.Vector3((Math.random() - 0.5) * 0.01, (Math.random() - 0.5) * 0.01, (Math.random() - 0.5) * 0.01) });
+    // Each shape drifts around its own anchor (spread over the whole view) on a slow Lissajous path.
+    const anchor = new THREE.Vector3((Math.random() * 2 - 1) * 0.9, (Math.random() * 2 - 1) * 0.85, -1.5 - Math.random() * 4.5);
+    bodies.push({
+      mesh, r: radii[g] * s, v: new THREE.Vector3(), anchor,
+      fx: 0.03 + Math.random() * 0.05, fy: 0.025 + Math.random() * 0.05, px: Math.random() * 6.28, py: Math.random() * 6.28,
+      spin: new THREE.Vector3((Math.random() - 0.5) * 0.008, (Math.random() - 0.5) * 0.008, (Math.random() - 0.5) * 0.008)
+    });
   }
 
   /* ------------------------------ Ribbons ----------------------------- */
@@ -150,9 +154,9 @@ export async function createBackground(canvas) {
     const geo = new THREE.PlaneGeometry(1, 1, segments, 1);
     const mat = new THREE.MeshPhysicalMaterial({ color: hex, side: THREE.DoubleSide, roughness: 0.3, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.15, iridescence: 0.5, iridescenceIOR: 1.3 });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.scale.setScalar(1.05);
     group.add(mesh);
-    return { mesh, geo, segments, phase: r * 2.1, tilt: (r - 1) * 0.9, width: 0.16 + r * 0.05 };
+    mesh.position.z = -2.5; // behind the page content, so it reads as background
+    return { mesh, geo, segments, phase: r * 2.1, tilt: (r - 1) * 0.9, width: 0.11 + r * 0.035 };
   });
   const pos = new THREE.Vector3(), next = new THREE.Vector3(), tangent = new THREE.Vector3(), normal = new THREE.Vector3(), up = new THREE.Vector3(0, 0, 1);
   const ribbonPoint = (t, time, rb, out) => {
@@ -188,14 +192,15 @@ export async function createBackground(canvas) {
   postScene.add(quad);
   const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   let sceneRT, simA, simB, simMat, compMat;
-  // Nearest filtering: the simulation must read exact neighbouring cells or it becomes unstable.
-  const simOpts = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false };
+  // Linear filtering at half resolution keeps the ripple smooth (no visible cells). The
+  // simulation samples exactly at cell centres, so filtering does not destabilise it.
+  const simOpts = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
   if (rippleOn) {
     sceneRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: isWebGL2 ? 4 : 0 });
     simA = new THREE.WebGLRenderTarget(1, 1, simOpts);
     simB = new THREE.WebGLRenderTarget(1, 1, simOpts);
     simMat = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERT, fragmentShader: RIPPLE_SIM, blending: THREE.NoBlending, depthTest: false, depthWrite: false, uniforms: { uState: { value: null }, uTexel: { value: new THREE.Vector2() }, uPointer: { value: new THREE.Vector2(-1, -1) }, uForce: { value: 0 }, uAspect: { value: 1 } } });
-    compMat = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERT, fragmentShader: COMPOSITE, blending: THREE.NoBlending, depthTest: false, depthWrite: false, uniforms: { uScene: { value: null }, uRipple: { value: null }, uTexel: { value: new THREE.Vector2() }, uStrength: { value: 0.045 }, uExposure: { value: 1.05 } } });
+    compMat = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERT, fragmentShader: COMPOSITE, blending: THREE.NoBlending, depthTest: false, depthWrite: false, uniforms: { uScene: { value: null }, uRipple: { value: null }, uTexel: { value: new THREE.Vector2() }, uStrength: { value: 0.06 }, uExposure: { value: 1.05 } } });
   } else {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -221,7 +226,8 @@ export async function createBackground(canvas) {
     halfW = halfH * camera.aspect;
     if (rippleOn) {
       sceneRT.setSize(Math.floor(w * dpr), Math.floor(h * dpr));
-      const sw = Math.max(64, Math.floor(w / 4)), sh = Math.max(64, Math.floor(h / 4));
+      const scale = Math.min(0.5, 1280 / Math.max(w, h)); // half resolution, capped for big screens
+      const sw = Math.max(128, Math.floor(w * scale)), sh = Math.max(128, Math.floor(h * scale));
       simA.setSize(sw, sh); simB.setSize(sw, sh);
       simMat.uniforms.uTexel.value.set(1 / sw, 1 / sh);
       simMat.uniforms.uAspect.value = w / h;
@@ -251,16 +257,23 @@ export async function createBackground(canvas) {
   /* ---------------------------- Simulation ---------------------------- */
   const tmp = new THREE.Vector3();
   const centre = new THREE.Vector3();
+  let simTime = 0;
   const step = dt => {
+    simTime += dt;
     raycaster.setFromCamera(pointer, camera);
-    if (pointerActive && raycaster.ray.intersectPlane(plane, pointerWorld)) { pointerWorld.sub(group.position).divideScalar(group.scale.x || 1); }
+    if (pointerActive && raycaster.ray.intersectPlane(plane, pointerWorld)) pointerWorld.sub(group.position);
     else pointerWorld.set(99, 99, 0);
     for (const b of bodies) {
-      tmp.copy(centre).sub(b.mesh.position).multiplyScalar(0.9 * dt);
+      // Where this shape wants to be right now (the view's half-size scales with depth).
+      const depthScale = (camera.position.z - b.anchor.z) / camera.position.z;
+      const tx = (b.anchor.x + Math.sin(simTime * b.fx + b.px) * 0.32) * halfW * depthScale;
+      const ty = (b.anchor.y + Math.cos(simTime * b.fy + b.py) * 0.3) * halfH * depthScale;
+      tmp.set(tx - b.mesh.position.x, ty - b.mesh.position.y, b.anchor.z - b.mesh.position.z).multiplyScalar(0.35 * dt);
       b.v.add(tmp);
-      tmp.copy(b.mesh.position).sub(pointerWorld);
-      const d = tmp.length();
-      if (d < 2.6) b.v.add(tmp.normalize().multiplyScalar((2.6 - d) * 20 * dt));
+      // Part around the cursor (measured on screen, ignoring depth).
+      const dx = b.mesh.position.x - pointerWorld.x, dy = b.mesh.position.y - pointerWorld.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 2.4 && d > 0.0001) { const k = (2.4 - d) * 16 * dt / d; b.v.x += dx * k; b.v.y += dy * k; }
     }
     for (let i = 0; i < bodies.length; i += 1) {
       for (let j = i + 1; j < bodies.length; j += 1) {
@@ -276,7 +289,7 @@ export async function createBackground(canvas) {
       }
     }
     for (const b of bodies) {
-      b.v.multiplyScalar(Math.pow(0.12, dt));
+      b.v.multiplyScalar(Math.pow(0.2, dt));
       b.mesh.position.addScaledVector(b.v, dt);
       b.mesh.rotation.x += b.spin.x + b.v.y * dt * 0.6;
       b.mesh.rotation.y += b.spin.y + b.v.x * dt * 0.6;
@@ -292,7 +305,7 @@ export async function createBackground(canvas) {
     lastUv.copy(pointerUv);
     simMat.uniforms.uState.value = simA.texture;
     simMat.uniforms.uPointer.value.copy(pointerUv);
-    simMat.uniforms.uForce.value = pointerActive ? speed * 0.18 : 0;
+    simMat.uniforms.uForce.value = pointerActive ? speed * 0.22 : 0;
     quad.material = simMat;
     renderer.setRenderTarget(simB);
     renderer.render(postScene, postCam);
@@ -317,16 +330,10 @@ export async function createBackground(canvas) {
     last = now;
     const time = now / 1000;
     step(dt);
-    // Glide towards the layout target and drift with page scroll (parallax).
-    const k = 1 - Math.pow(0.02, dt);
-    current.x += (target.x - current.x) * k;
-    current.y += (target.y - current.y) * k;
-    current.s += (target.s - current.s) * k;
-    const scrollShift = (scrollY / h) * halfH * 0.8;
-    group.position.set(current.x, current.y + scrollShift, 0);
-    group.scale.setScalar(current.s);
-    group.rotation.y += dt * 0.05;
-    for (const rb of ribbons) updateRibbon(rb, time);
+    // Gentle parallax: the whole field drifts a little as the page scrolls.
+    const scrollShift = (scrollY / h) * halfH * 0.35;
+    group.position.set(0, scrollShift, 0);
+    for (const rb of ribbons) { rb.mesh.scale.setScalar(Math.max(0.8, halfW / 5.2)); updateRibbon(rb, time); }
     render();
     firstFrame();
     if (running) raf = requestAnimationFrame(frame);
@@ -334,10 +341,13 @@ export async function createBackground(canvas) {
   const start = () => { if (running || reducedMotion()) return; running = true; last = performance.now(); raf = requestAnimationFrame(frame); };
   const pause = () => { running = false; cancelAnimationFrame(raf); };
 
-  for (let i = 0; i < 120; i += 1) step(1 / 60);
-  for (const rb of ribbons) updateRibbon(rb, 0);
-  group.position.set(current.x, current.y, 0);
-  group.scale.setScalar(current.s);
+  // Start every shape at its anchor so the first frame is already spread out.
+  for (const b of bodies) {
+    const depthScale = (camera.position.z - b.anchor.z) / camera.position.z;
+    b.mesh.position.set(b.anchor.x * halfW * depthScale, b.anchor.y * halfH * depthScale, b.anchor.z);
+  }
+  for (let i = 0; i < 90; i += 1) step(1 / 60);
+  for (const rb of ribbons) { rb.mesh.scale.setScalar(Math.max(0.8, halfW / 5.2)); updateRibbon(rb, 0); }
   render();
   firstFrame();
   document.addEventListener('visibilitychange', () => (document.hidden ? pause() : start()));
@@ -345,15 +355,12 @@ export async function createBackground(canvas) {
 
   return {
     ready,
-    setLayout(name) {
-      layoutName = name;
-      applyLayout();
-      if (reducedMotion()) { Object.assign(current, target); group.position.set(current.x, current.y, 0); group.scale.setScalar(current.s); render(); }
-    },
-    setTheme(dark) {
-      const p = dark ? PALETTES.dark : PALETTES.light;
-      materials.forEach((m, i) => m.color.set(p.shapes[i]));
-      ribbons.forEach((rb, i) => rb.mesh.material.color.set(p.ribbons[i]));
+    setLayout() { /* shapes now roam the whole screen on every page */ },
+    /** Recolour for a colour scheme: mostly light shapes, the accent, ink, chrome and a highlight. */
+    setColors({ accent, highlight, ink, light }) {
+      const shapes = [light, light, accent, ink, '#c9ccd8', light, accent, highlight];
+      materials.forEach((m, i) => m.color.set(shapes[i]));
+      [accent, ink, highlight].forEach((c, i) => ribbons[i] && ribbons[i].mesh.material.color.set(c));
       if (!running) render();
     }
   };

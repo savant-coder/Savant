@@ -54,6 +54,9 @@ async function profileTab(root, reload) {
         <div class="stack" style="gap:8px"><b>Profile photo</b><span class="small muted">Shown on your listings, comments and in the top-left corner. JPG, PNG or WebP, up to 5 MB.</span>
           <div class="row"><button type="button" class="btn btn-sm" data-avatar-pick>Upload photo</button>${u.avatarUrl ? '<button type="button" class="btn btn-sm btn-ghost btn-danger" data-avatar-remove>Remove</button>' : ''}</div></div>
       </div>
+      <form id="username-form" class="field" style="margin-bottom:18px"><label for="f-username">Username <span class="hint">People can message you by typing this</span></label>
+        <div class="row"><div class="at-input grow"><span>@</span><input id="f-username" name="username" value="${esc(u.username || '')}" maxlength="20" autocomplete="off" spellcheck="false"></div>
+        <button class="btn" type="submit">Save</button></div><div class="field-error" role="alert"></div></form>
       <form id="profile-form"><div class="form-error" role="alert"></div>
         ${renderFields(V.forms.profile.filter(f => ['name', 'headline'].includes(f.name)), u, 'edit')}
         <div class="form-grid">${renderFields(V.forms.profile.filter(f => ['college', 'course', 'city'].includes(f.name)), u, 'edit')}</div>
@@ -75,6 +78,14 @@ async function profileTab(root, reload) {
     </div></div>`;
 
   get('/api/profile/badges').then(({ badges }) => { const slot = root.querySelector('#my-badges'); if (slot) slot.innerHTML = badgeList(badges); }).catch(() => {});
+  const userForm = $('#username-form', root);
+  userForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const err = userForm.querySelector('.field-error');
+    err.textContent = '';
+    try { const { user } = await put('/api/profile/username', { username: userForm.elements.username.value }); updateUser(user); toast(`You are now @${user.username}.`); }
+    catch (error) { err.textContent = error.message; }
+  });
   const form = $('#profile-form', root);
   // Live preview updates while typing.
   form.addEventListener('input', () => {
@@ -153,6 +164,9 @@ async function securityTab(root, reload) {
             ${google.linked ? '<span class="badge success">Linked</span>' : '<button class="btn btn-sm" data-google-link>Link Google</button>'}</div>
         </div>
       </div>
+      <div class="card"><div class="card-head"><div><h3>Who can message you</h3><p>Friends, people you are working with, and buyers asking about your listings can always reach you.</p></div></div>
+        <label class="switch"><input type="checkbox" id="allow-dms" ${state.user.allowDms !== false ? 'checked' : ''}><span class="switch-ui" aria-hidden="true"></span><span>Let anyone message me by my username</span></label>
+        <p class="tiny muted mt">Turn this off and only friends can start a new chat with you.</p></div>
       <div class="card pad-lg"><div class="card-head"><div><h3>Change password</h3><p>Other devices are signed out after a change.</p></div></div>
         <form id="password-form"><div class="form-error" role="alert"></div>${renderFields(V.forms.changePassword)}
         <button class="btn btn-primary" type="submit">Update password</button></form></div>
@@ -163,6 +177,10 @@ async function securityTab(root, reload) {
         <td>${e.success ? `<span class="badge success">${icon('check', 'icon-sm')}Success</span>` : `<span class="badge danger">${icon('x', 'icon-sm')}Failed</span>`}</td></tr>`).join('')}</tbody></table></div>`
         : `<div style="padding:0 20px 20px">${emptyState({ iconName: 'shield', title: 'No activity yet' })}</div>`}
     </div></div>`;
+  root.querySelector('#allow-dms').addEventListener('change', async e => {
+    try { const { user } = await put('/api/profile/privacy', { allowDms: e.target.checked }); updateUser(user); toast(user.allowDms ? 'Anyone can message you now.' : 'Only friends can start new chats with you.'); }
+    catch (error) { e.target.checked = !e.target.checked; toast(error.message, 'error'); }
+  });
   bindForm($('#password-form', root), V.forms.changePassword, {
     busyLabel: 'Updating…',
     async onSubmit(values, { form }) {

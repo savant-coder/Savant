@@ -38,8 +38,15 @@ function shell(card) {
       </div>
     </section>
     <section class="auth-panel">${themeButton()}<div class="auth-card view-enter">${card}</div></section>
-    <div id="hero-ticker">${marquee(['Gig Exchange', 'Campus Bazaar', 'Tutor Exchange', 'Opportunity Radar', 'Competition Arena', 'Startup Central'], { glyph: '/' })}</div>
+    <div id="hero-ticker">${tapes(['Gig Exchange', 'Campus Bazaar', 'Tutor Exchange', 'Opportunity Radar', 'Competition Arena', 'Startup Central'])}</div>
   </main>`;
+}
+
+/** Two thin tapes crossing at the bottom of the page, scrolling in opposite directions. */
+function tapes(items) {
+  const a = marquee(items, { glyph: '✳' }).replace('class="marquee "', 'class="marquee tape tape-a"');
+  const b = marquee([...items].reverse(), { dark: true, glyph: '/' }).replace('class="marquee dark"', 'class="marquee dark tape tape-b"');
+  return `<div class="tapes" aria-hidden="true">${a}${b}</div>`;
 }
 
 /** Swap the ticker and top-right count for live numbers once they load. */
@@ -53,7 +60,7 @@ async function fillLiveStats() {
       [s.opportunities, 'internships open'], [s.competitions, 'competitions'], [s.startups, 'student startups']
     ].filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`);
     const ticker = document.getElementById('hero-ticker');
-    if (ticker && items.length >= 3) ticker.innerHTML = marquee(items, { glyph: '/' });
+    if (ticker && items.length >= 3) ticker.innerHTML = tapes(items);
     const count = document.getElementById('hero-count');
     if (count && s.students) count.innerHTML = `<span class="dot"></span>${s.students} student${s.students === 1 ? '' : 's'} so far`;
   } catch { /* the static ticker stays */ }

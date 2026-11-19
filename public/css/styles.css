@@ -8,9 +8,9 @@
 /* Studio palette: cool off-white canvas, ink, electric blue and lime, with one
    accent colour per module (sidebar icon, tags, card top edge, primary button). */
 :root {
-  --font-display: "Inter Tight", "Inter", system-ui, sans-serif;
-  --font-body: "Inter Tight", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font-display: "Geist", "Inter Tight", system-ui, sans-serif;
+  --font-body: "Geist", "Inter Tight", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
   --ink: #0b0b12;
   --off-white: #f0f1fa;
   --dark-white: #e4e6ef;
@@ -1279,3 +1279,147 @@ html[data-bg="page"] #bg3d { opacity: .55; }
 .auth-divider { display: flex; align-items: center; gap: 12px; margin: 14px 0; color: var(--muted); font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .1em; }
 .auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 [data-google-auth] { height: 48px; }
+
+/* Loader: snappier exit once it reaches 100 */
+#preloader { transition: background-color .45s var(--ease); }
+#preloader.done .pl-digits { transform: translate3d(0, 110%, 0); transition: transform .45s cubic-bezier(.7, 0, .84, 0), opacity .3s; transition-delay: 0s; }
+#preloader.done .pl-top, #preloader.done .pl-bar { transition: opacity .2s; }
+#preloader .pl-strip { transition: transform .42s cubic-bezier(.65, 0, .35, 1); }
+/* Crisper type: Geist with tighter optical settings */
+body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-feature-settings: "ss01", "cv11"; }
+h1 { letter-spacing: -.05em; font-weight: 600; }
+.welcome h1, .page-head h1 { font-weight: 600; }
+
+/* 11. Colour schemes (3 light, 3 dark) ------------------------------------------
+   Studio is the default light scheme (the :root tokens above). The others
+   override the same tokens; components only ever read tokens. */
+:root[data-scheme="paper"] {
+  --bg: #f3efe6; --surface: #fffcf5; --surface-2: #ebe5d8; --surface-3: #ddd5c4;
+  --text: #1c1a17; --text-2: #3a352d; --muted: #6b6457; --border: #e2dccd; --border-strong: #cbc2ae;
+  --blue: #e0522d; --blue-deep: #c23f1d; --lime: #f2c94c; --ink: #1c1a17;
+  --accent: #e0522d; --accent-hover: #c23f1d; --accent-soft: #fbe3da; --accent-text: #a8361a;
+  --info: #a8361a; --info-soft: #fbe3da; --auth-bg: #e0522d;
+}
+:root[data-scheme="sage"] {
+  --bg: #ecf0ea; --surface: #fbfcf9; --surface-2: #e0e7dd; --surface-3: #cfd9cb;
+  --text: #111914; --text-2: #2c3a30; --muted: #56675b; --border: #d9e1d5; --border-strong: #bccab7;
+  --blue: #1d6b47; --blue-deep: #145536; --lime: #d4f06a; --ink: #111914;
+  --accent: #1d6b47; --accent-hover: #145536; --accent-soft: #d8ebe0; --accent-text: #145536;
+  --info: #145536; --info-soft: #d8ebe0; --auth-bg: #1d6b47;
+}
+:root[data-scheme="midnight"] {
+  --bg: #0a0d1f; --surface: #121731; --surface-2: #1a2042; --surface-3: #252c55;
+  --text: #eef0ff; --text-2: #c6cbee; --muted: #9097c4; --border: #222a50; --border-strong: #343d70;
+  --blue: #5b6cff; --blue-deep: #4655f0; --lime: #c1ff00; --ink: #05070f; --off-white: #eef0ff;
+  --accent: #5b6cff; --accent-hover: #7381ff; --accent-soft: #1c2350; --accent-text: #a9b2ff;
+  --info: #a9b2ff; --info-soft: #1c2350; --auth-bg: #151c52;
+}
+:root[data-scheme="graphite"] {
+  --bg: #121212; --surface: #1b1b1b; --surface-2: #242424; --surface-3: #303030;
+  --text: #f2f0ec; --text-2: #d0ccc5; --muted: #9a958d; --border: #2a2a2a; --border-strong: #3d3d3d;
+  --blue: #ff6b3d; --blue-deep: #f05a2b; --lime: #ffd84d; --ink: #050505; --off-white: #f2f0ec;
+  --accent: #ff6b3d; --accent-hover: #ff855f; --accent-soft: #3a1f15; --accent-text: #ffa684;
+  --info: #ffa684; --info-soft: #3a1f15; --auth-bg: #2a1810;
+}
+:root[data-scheme="plum"] {
+  --bg: #130f19; --surface: #1c1625; --surface-2: #251d31; --surface-3: #322840;
+  --text: #f4effa; --text-2: #d6cbe6; --muted: #a294b8; --border: #2c2339; --border-strong: #40334f;
+  --blue: #b07cff; --blue-deep: #9b62f5; --lime: #6ff5c8; --ink: #08060c; --off-white: #f4effa;
+  --accent: #b07cff; --accent-hover: #c296ff; --accent-soft: #2d2142; --accent-text: #d2b6ff;
+  --info: #d2b6ff; --info-soft: #2d2142; --auth-bg: #2a1a45;
+}
+/* Buttons on a light accent (lilac, orange) need dark text in the dark schemes */
+:root[data-scheme="graphite"] .btn-primary, :root[data-scheme="plum"] .btn-primary,
+:root[data-scheme="graphite"] .bubble.mine .bubble-body, :root[data-scheme="plum"] .bubble.mine .bubble-body { color: #0b0b12; }
+:root[data-scheme="graphite"] .card.stat.is-blue, :root[data-scheme="plum"] .card.stat.is-blue { color: #0b0b12; }
+:root[data-scheme="graphite"] .card.stat.is-blue .stat-label, :root[data-scheme="graphite"] .card.stat.is-blue .sub,
+:root[data-scheme="plum"] .card.stat.is-blue .stat-label, :root[data-scheme="plum"] .card.stat.is-blue .sub { color: rgba(11, 11, 18, .7); }
+/* Places that hard-coded the electric blue now follow the scheme */
+html.on-auth, html.on-auth body { background: var(--auth-bg, var(--blue)); }
+:root[data-theme="dark"].on-auth, :root[data-theme="dark"].on-auth body { background: var(--auth-bg, #0b1270); }
+.auth-hero .hero-copy::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--auth-bg, var(--blue)) 78%, transparent), transparent); }
+:root[data-theme="dark"] .auth-hero .hero-copy::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--auth-bg, #0b1270) 85%, transparent), transparent); }
+.curtain { background: var(--auth-bg, var(--blue)); }
+.tick { color: var(--blue); }
+.brand-link .avatar { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--blue); }
+.cover-ribbons { background: linear-gradient(120deg, var(--blue), var(--blue-deep)); }
+.cover-ribbons .rb2 { stroke: var(--lime); }
+.select-menu li[aria-selected="true"]::after { background: var(--accent); }
+#preloader .pl-bar i { background: var(--lime); }
+
+/* Login tapes: two thin crossing ribbons, opposite directions, light sweep */
+.auth > #hero-ticker { position: absolute; left: 0; right: 0; bottom: 0; height: 88px; overflow: hidden; pointer-events: none; z-index: 2; }
+.tapes { position: absolute; left: -3%; right: -3%; bottom: 14px; height: 64px; }
+.auth > #hero-ticker .marquee.tape { position: absolute; left: 0; right: 0; padding: 7px 0; border-radius: 0; box-shadow: 0 10px 26px rgba(0, 0, 0, .22); overflow: hidden; }
+.auth > #hero-ticker .marquee.tape-a { top: 4px; transform: rotate(-2.4deg); background: var(--lime); color: var(--ink); }
+.auth > #hero-ticker .marquee.tape-b { top: 30px; transform: rotate(1.8deg); background: var(--ink); color: var(--off-white); }
+.tape .marquee-track span { font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; letter-spacing: .14em; gap: 16px; padding-right: 16px; }
+.tape .marquee-track span b { font-size: 1em; }
+.tape-a .marquee-track { animation-duration: 38s; }
+.tape-b .marquee-track { animation-duration: 46s; animation-direction: reverse; }
+.tape-b .marquee-track span b { color: var(--lime); }
+.tape::after { content: ""; position: absolute; top: 0; bottom: 0; width: 18%; left: -20%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); animation: tape-shine 5.5s ease-in-out infinite; }
+.tape-b::after { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .18), transparent); animation-delay: 2.7s; }
+@keyframes tape-shine { 0% { left: -20%; } 60%, 100% { left: 110%; } }
+.auth-hero { padding-bottom: 96px; }
+.auth-panel { padding-bottom: 100px; }
+@media (max-width: 900px) {
+  .auth > #hero-ticker { position: relative; height: 76px; }
+  .auth-panel { padding-bottom: 24px; }
+}
+
+/* Deck: flip cards (outer card is the stable hover area; only the flipper turns) */
+.play-card { perspective: 1200px; color: var(--off-white); }
+.play-flip { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .85s cubic-bezier(.2, .75, .2, 1); }
+.play-card:hover .play-flip, .play-card:focus-visible .play-flip { transform: rotateY(180deg); }
+.play-face { position: absolute; inset: 0; border-radius: 22px; overflow: hidden; padding: 18px 20px; display: flex; flex-direction: column; justify-content: space-between;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.play-front { background: linear-gradient(160deg, color-mix(in srgb, var(--ink) 80%, var(--blue)), var(--ink) 65%); color: var(--off-white);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07), 0 10px 30px rgba(11, 11, 18, .14); }
+.play-card:first-child .play-front { background: linear-gradient(160deg, color-mix(in srgb, var(--blue) 80%, white), var(--blue) 55%, var(--blue-deep)); }
+.play-back { transform: rotateY(180deg); background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--border), 0 20px 44px rgba(11, 11, 18, .18); }
+.play-back::before { content: ""; position: absolute; left: 0; top: 0; right: 0; height: 5px; background: var(--mod); }
+.play-back .play-head { color: var(--muted); }
+.play-back .play-count { display: block; font-family: var(--font-display); font-size: clamp(40px, 4vw, 62px); font-weight: 600; letter-spacing: -.06em; line-height: .9; color: var(--text); }
+.play-back .play-unit { color: var(--muted); }
+.play-desc { font-size: 13px; line-height: 1.45; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.play-open { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px; background: var(--accent); color: #fff;
+  font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; }
+:root[data-scheme="graphite"] .play-open, :root[data-scheme="plum"] .play-open { color: #0b0b12; }
+.play-front .play-unit { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: rgba(240, 241, 250, .6); }
+.play-front h3 { color: var(--off-white); font-size: 18px; margin-top: 8px; font-weight: 500; letter-spacing: -.02em; }
+.play-front .play-glow { opacity: 0; }
+.play-card:hover .play-front .play-glow { opacity: 1; }
+:root[data-theme="dark"] .play-front { background: linear-gradient(160deg, var(--surface-3), var(--surface) 70%); }
+:root[data-theme="dark"] .play-back { background: var(--surface-2); }
+@media (hover: none) { .play-card:hover .play-flip { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .play-flip { transition: none; } }
+
+/* @username fields and friends */
+.at-input { position: relative; display: flex; align-items: center; }
+.at-input > span { position: absolute; left: 14px; color: var(--muted); font-family: var(--font-mono); }
+.at-input input { padding-left: 30px !important; width: 100%; height: 46px; border-radius: 14px; border: 1.5px solid transparent; background: var(--bg); outline: none; }
+.at-input input:focus { border-color: var(--accent); background: var(--surface); }
+.profile-handle { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.btn.is-friends { background: var(--success-soft); color: var(--success); }
+.chat-tabs { margin: 12px 12px 0; width: calc(100% - 24px); display: flex; }
+.chat-tabs button { flex: 1; justify-content: center; }
+.pill-count:not(:empty) { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #0b0b12; font-size: 10.5px; display: inline-grid; place-items: center; font-weight: 700; }
+#friends-pane { overflow-y: auto; flex: 1; padding: 8px 6px; }
+.friend-row { display: flex; align-items: center; gap: 10px; padding: 9px 8px; border-radius: 14px; }
+.friend-row:hover { background: var(--surface-2); }
+.friend-row .title { font-size: 13.5px; font-weight: 600; }
+.pane-label { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 14px 10px 6px; }
+.add-friend { position: relative; display: flex; gap: 8px; align-items: center; padding: 4px 6px 6px; }
+.add-friend .at { position: absolute; left: 20px; color: var(--muted); font-family: var(--font-mono); }
+.add-friend input { flex: 1; height: 40px; padding: 0 12px 0 28px; border: 1.5px solid transparent; border-radius: 12px; background: var(--bg); outline: none; }
+.add-friend input:focus { border-color: var(--accent); }
+.nc-result { min-height: 24px; display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
+.nc-result .friend-row { background: var(--surface-2); }
+
+/* The 3D layer is a backdrop: softer behind app pages, full strength on the login stage */
+html[data-bg="dashboard"] #bg3d { opacity: .62; }
+html[data-bg="page"] #bg3d { opacity: .42; }
+html.on-auth #bg3d { opacity: 1; }
+/* Soft halo in the page colour keeps text crisp when a ribbon drifts behind it */
+.welcome p, .welcome .eyebrow, .page-head p, .page-head .eyebrow, .result-count { text-shadow: 0 0 2px var(--bg), 0 0 12px var(--bg), 0 0 22px var(--bg); }

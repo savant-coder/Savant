@@ -58,6 +58,12 @@ Eight database-backed modules: Gigs, Bazaar items, Tutors, Opportunities, Compet
 - **Badges** are earned from activity: First gig, Gig regular, Gig veteran, Seller, Trusted seller, Tutor, Repeat client, Top rated, Founder, Helpful, Complete profile.
 - **Verification tick:** shown for college email domains (`.edu`, `.ac.in`, `.edu.in`…) or after an admin verifies a student from their profile.
 
+### People
+- **Usernames:** every account gets one automatically (for example `priya_3fa2c`) and can change it in Profile. Usernames are unique and not case-sensitive.
+- **Message anyone by @username:** Messages has a "New message" box that only finds exact usernames (there is no member directory).
+- **Privacy switch:** Security has "Let anyone message me by my username". With it off, only friends can start or continue a general chat. Chats about your listings and with people you are working with are not affected.
+- **Friends:** add from a profile or by username. Accept or decline requests in Messages, Friends. Friend requests appear in the sidebar badge.
+
 ### Extra and innovative features
 - **Inbox workflow:** send a proposal, enquiry or session request; the owner accepts or declines; contact emails are revealed only after acceptance; the sidebar badge updates live (30-second polling) and shows a notification when new requests arrive
 - **Admin moderation** queue for opportunities and competitions
@@ -70,7 +76,7 @@ Eight database-backed modules: Gigs, Bazaar items, Tutors, Opportunities, Compet
 
 ## Design system
 
-All colours, spacing, radii, shadows and font sizes are tokens at the top of `public/css/styles.css` (light and dark). The look borrows a creative-studio visual language: a cool off-white canvas, ink and electric blue with lime highlights, oversized Inter Tight headlines, uppercase IBM Plex Mono labels and pill buttons.
+All colours, spacing, radii, shadows and font sizes are tokens at the top of `public/css/styles.css`. Six colour schemes override the same tokens: Studio, Paper and Sage (light), Midnight, Graphite and Plum (dark). Pick one from the **Aa** theme studio (which also sets accent, typeface and corner roundness). The sun/moon button switches to the paired scheme. Type is Geist and Geist Mono. The look borrows a creative-studio visual language: a cool off-white canvas, ink and electric blue with lime highlights, oversized Inter Tight headlines, uppercase IBM Plex Mono labels and pill buttons.
 
 - **Module colours:** every module has its own accent (Gigs lime, Bazaar orange, Tutors blue, Opportunities purple, Competitions red, Startups teal, Commons yellow, Money green), applied through `data-kind` to sidebar icons, tags, card top edges and primary buttons.
 - **3D background** (`public/js/core/scene3d.js`, three.js served from `/vendor/three`): one fixed scene behind every page with glossy shapes that scatter from the cursor, flowing ribbons, and a liquid ripple (a GPU wave simulation that bends the image as the cursor moves). The cluster glides to a different spot per page and drifts with scrolling. It pauses when the tab is hidden and is skipped without WebGL.

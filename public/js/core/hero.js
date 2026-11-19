@@ -16,12 +16,12 @@ export function initBackground() {
     .then(instance => {
       bg = instance;
       bg.setLayout(pendingLayout);
-      bg.setTheme(document.documentElement.dataset.theme === 'dark');
+      applySchemeColors();
       return bg.ready;
     })
     .catch(error => { console.warn('3D background unavailable:', error.message); canvas.remove(); });
   // Never let a slow GPU hold up the loader for long.
-  readyPromise = Promise.race([mounting, new Promise(r => setTimeout(r, 6000))]);
+  readyPromise = Promise.race([mounting, new Promise(r => setTimeout(r, 3500))]);
   return readyPromise;
 }
 
@@ -34,4 +34,12 @@ export function setBackground(layout) {
   if (bg) bg.setLayout(layout);
 }
 
-export function setBackgroundTheme(dark) { if (bg) bg.setTheme(dark); }
+/** Read the active colour scheme from CSS variables and pass it to the 3D scene. */
+export function applySchemeColors() {
+  if (!bg) return;
+  const css = getComputedStyle(document.documentElement);
+  const v = name => css.getPropertyValue(name).trim() || undefined;
+  const dark = document.documentElement.dataset.theme === 'dark';
+  bg.setColors({ accent: v('--blue') || '#1a2ffb', highlight: v('--lime') || '#c1ff00', ink: dark ? (v('--surface-3') || '#2b2e3a') : (v('--ink') || '#0b0b12'), light: dark ? (v('--text') || '#f0f1fa') : '#ffffff' });
+}
+export const setBackgroundTheme = () => applySchemeColors();

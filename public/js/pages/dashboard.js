@@ -91,9 +91,9 @@ export async function renderDashboard({ el }) {
     <div class="mt-lg">
       <div style="margin-bottom:16px"><span class="eyebrow"><span class="dot"></span>Sections</span><h2 style="font-size:clamp(28px,3.4vw,46px);margin-top:8px">Where to next</h2></div>
       <div class="deck">${[
-        ...Object.entries(modules).map(([kind, m]) => ({ kind, route: m.route, title: m.title, icon: m.icon, count: s.counts[kind], unit: kind === 'tutors' ? 'tutors' : kind === 'startups' ? 'startups' : 'listings' })),
-        { kind: 'posts', route: 'commons', title: 'The Commons', icon: 'message', count: s.counts.posts, unit: 'threads' },
-        { kind: 'transactions', route: 'money', title: 'Money Matters', icon: 'wallet', count: s.counts.transactions, unit: 'entries' }
+        ...Object.entries(modules).map(([kind, m]) => ({ kind, route: m.route, title: m.title, icon: m.icon, desc: m.description, count: s.counts[kind], unit: kind === 'tutors' ? 'tutors' : kind === 'startups' ? 'startups' : 'listings' })),
+        { kind: 'posts', route: 'commons', title: 'The Commons', icon: 'message', desc: 'Questions, advice and the occasional rant from people on your campus.', count: s.counts.posts, unit: 'threads' },
+        { kind: 'transactions', route: 'money', title: 'Money Matters', icon: 'wallet', desc: 'What came in, what went out, and how this month compares. Only you can see it.', count: s.counts.transactions, unit: 'entries' }
       ].map((c, i) => playCard(c, i)).join('')}</div>
     </div>
     ${s.activity.length >= 3 ? `<div class="mt-lg">${marquee(s.activity.map(a => a.title), { dark: true, glyph: '/' })}</div>` : ''}
@@ -109,36 +109,36 @@ export async function renderDashboard({ el }) {
 
 }
 
-/** One card of the deck: ink card, live count, tilts towards the cursor. */
+/**
+ * One card of the deck. The outer link never moves (it is the hover area);
+ * only the inner flipper turns, so the card cannot slip out from under the
+ * cursor mid-flip. Front: section and icon. Back: live count, a line about
+ * the section and an "Open" button.
+ */
 function playCard(c, i) {
   return `<a class="play-card" href="#/${c.route}" data-kind="${c.kind}" aria-label="${esc(c.title)}: ${c.count} ${c.unit}">
-    <div class="play-inner"><span class="play-glow"></span>
-      <div class="play-head"><span>${String(i + 1).padStart(2, '0')}</span><span class="play-dot"></span></div>
-      <div class="play-icon">${icon(c.icon)}</div>
-      <div class="play-foot"><b class="play-count">${c.count}</b><span class="play-unit">${esc(c.unit)}</span><h3>${esc(c.title)}${icon('arrowRight', 'icon-sm')}</h3></div>
+    <div class="play-flip">
+      <div class="play-face play-front"><span class="play-glow"></span>
+        <div class="play-head"><span>${String(i + 1).padStart(2, '0')}</span><span class="play-dot"></span></div>
+        <div class="play-icon">${icon(c.icon)}</div>
+        <div class="play-foot"><span class="play-unit">${c.count} ${esc(c.unit)}</span><h3>${esc(c.title)}</h3></div>
+      </div>
+      <div class="play-face play-back">
+        <div class="play-head"><span>${String(i + 1).padStart(2, '0')}</span><span class="play-dot"></span></div>
+        <div><b class="play-count">${c.count}</b><span class="play-unit">${esc(c.unit)}</span></div>
+        <p class="play-desc">${esc(c.desc || '')}</p>
+        <span class="play-open">Open ${icon('arrowRight', 'icon-sm')}</span>
+      </div>
     </div></a>`;
 }
 
-/**
- * Tilt each card towards the pointer. The hover area is the outer card (which
- * never moves); only the inner face rotates, so the card cannot slip out from
- * under the cursor and flicker.
- */
+/** The light on the card front follows the cursor. */
 function bindTilt(root) {
   root.querySelectorAll('.play-card').forEach(card => {
     card.addEventListener('pointermove', e => {
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || e.pointerType === 'touch') return;
       const r = card.getBoundingClientRect();
-      const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
-      card.classList.add('tilting');
-      card.style.setProperty('--ry', `${(px - 0.5) * 14}deg`);
-      card.style.setProperty('--rx', `${(0.5 - py) * 12}deg`);
-      card.style.setProperty('--mx', `${px * 100}%`);
-      card.style.setProperty('--my', `${py * 100}%`);
-    });
-    card.addEventListener('pointerleave', () => {
-      card.classList.remove('tilting');
-      card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg');
+      card.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`);
+      card.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`);
     });
   });
 }

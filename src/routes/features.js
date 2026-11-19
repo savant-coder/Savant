@@ -167,7 +167,8 @@ router.get('/inbox/count', asyncRoute(async (req, res) => {
   const { rows } = await pool.query(`select count(*)::int as pending from (${inboxSql()}) x where x.owner_id=$1 and x.status='Pending'`, [req.user.id]);
   const { rows: msgs } = await pool.query(`select count(*)::int as unread from public.messages m join public.threads t on t.id=m.thread_id
     where (t.a_id=$1 or t.b_id=$1) and m.sender_id<>$1 and m.read_at is null`, [req.user.id]);
-  res.json({ pending: rows[0].pending, unreadMessages: msgs[0].unread });
+  const { rows: fr } = await pool.query("select count(*)::int as n from public.friendships where addressee_id=$1 and status='pending'", [req.user.id]);
+  res.json({ pending: rows[0].pending, unreadMessages: msgs[0].unread, friendRequests: fr[0].n });
 }));
 
 /**

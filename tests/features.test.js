@@ -417,6 +417,46 @@ if (!process.env.TEST_DATABASE_URL) {
     assert.equal((await poster('GET', `/api/users/${applicantUser.id}`)).data.entries.length, 1);
   });
 
+  test('usernames, DMs by username, message privacy and friends', async () => {
+    const a = client(); const b = client(); const c = client();
+    const ua = await signUp(a, `uname-a-${id}@example.test`, 'Zoya Khan');
+    const ub = await signUp(b, `uname-b-${id}@example.test`, 'Kabir Shah');
+    await signUp(c, `uname-c-${id}@example.test`, 'Ira Sen');
+    assert.match(ua.username, /^zoya_[0-9a-f]{5}$/, 'username generated on sign-up');
+
+    const handle = `kabir.${id}`.slice(0, 20);
+    assert.equal((await b('PUT', '/api/profile/username', { username: 'Ab' })).status, 400);
+    assert.equal((await b('PUT', '/api/profile/username', { username: handle })).data.user.username, handle);
+    assert.equal((await a('PUT', '/api/profile/username', { username: handle.toUpperCase() })).status, 409, 'usernames are unique, case-insensitive');
+
+    assert.equal((await a('GET', `/api/users/lookup?username=${handle.slice(0, -1)}`)).status, 404, 'exact match only');
+    const found = await a('GET', `/api/users/lookup?username=@${handle}`);
+    assert.equal(found.data.user.id, ub.id);
+    assert.equal(found.data.canMessage, true);
+    assert.equal(found.data.user.email, undefined);
+
+    const dm = await a('POST', '/api/threads', { username: handle });
+    assert.equal(dm.status, 201);
+    assert.equal((await a('POST', `/api/threads/${dm.data.id}/messages`, { body: 'Hi Kabir, saw your tutoring post.' })).status, 201);
+    assert.equal((await a('POST', '/api/threads', { username: 'nobody_here_zz' })).status, 404);
+
+    // B turns random messages off: strangers are blocked, friends still get through.
+    assert.equal((await b('PUT', '/api/profile/privacy', { allowDms: false })).data.user.allowDms, false);
+    assert.equal((await c('POST', '/api/threads', { username: handle })).status, 403);
+    assert.equal((await a('POST', `/api/threads/${dm.data.id}/messages`, { body: 'Still there?' })).status, 403, 'existing general chats respect the setting too');
+    assert.equal((await c('GET', `/api/users/lookup?username=${handle}`)).data.canMessage, false);
+
+    assert.equal((await a('POST', `/api/friends/${ub.id}`)).data.status, 'outgoing');
+    assert.equal((await b('GET', '/api/inbox/count')).data.friendRequests, 1);
+    assert.equal((await b('GET', '/api/friends')).data.incoming[0].id, ua.id);
+    assert.equal((await b('POST', `/api/friends/${ua.id}`)).data.status, 'friends', 'adding back accepts the request');
+    assert.equal((await a('GET', `/api/users/${handle}`)).data.friend, 'friends', 'profiles resolve by username');
+    assert.equal((await a('POST', `/api/threads/${dm.data.id}/messages`, { body: 'Thanks for adding me!' })).status, 201, 'friends can message');
+    assert.equal((await a('GET', '/api/friends')).data.friends.length, 1);
+    assert.equal((await b('DELETE', `/api/friends/${ua.id}`)).data.status, 'none');
+    assert.equal((await a('POST', `/api/threads/${dm.data.id}/messages`, { body: 'hello?' })).status, 403, 'unfriended: blocked again');
+  });
+
   test('security: cross-site writes and non-JSON bodies are rejected', async () => {
     const res = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{}' });
     assert.equal(res.status, 403);

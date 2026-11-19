@@ -11,7 +11,7 @@
 const express = require('express');
 const { forms, validateForm, resources } = require('../../shared/validation');
 const { pool } = require('../db');
-const { HttpError, asyncRoute, assertValid, rateLimit, requireAdmin, publicUser, USER_COLUMNS } = require('../middleware');
+const { HttpError, asyncRoute, assertValid, rateLimit, requireAdmin, publicUser, USER_COLUMNS, verificationOf } = require('../middleware');
 
 const router = express.Router();
 const REQUEST_TABLES = ['proposals', 'enquiries', 'tutoring_requests'];
@@ -144,8 +144,96 @@ function badgesFor(user, s) {
   return out;
 }
 
+
+/* ------------------------- Usernames and privacy ------------------------- */
+const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_.]{1,18}[a-z0-9])$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const cleanUsername = v => String(v || '').trim().replace(/^@/, '').toLowerCase();
+
+router.put('/profile/username', asyncRoute(async (req, res) => {
+  const username = cleanUsername(req.body && req.body.username);
+  if (!USERNAME_RE.test(username)) throw new HttpError(400, 'Usernames are 3 to 20 characters: letters, numbers, dots and underscores, starting and ending with a letter or number.', { fields: { username: 'Use 3 to 20 letters, numbers, dots or underscores.' } });
+  try {
+    const { rows } = await pool.query(`update public.users set username=$1,updated_at=now() where id=$2 returning ${USER_COLUMNS}`, [username, req.user.id]);
+    res.json({ user: publicUser(rows[0]) });
+  } catch (error) {
+    if (error.code === '23505') throw new HttpError(409, `@${username} is taken. Try another.`, { fields: { username: 'That username is taken.' } });
+    throw error;
+  }
+}));
+
+router.put('/profile/privacy', asyncRoute(async (req, res) => {
+  const allow = Boolean(req.body && req.body.allowDms);
+  const { rows } = await pool.query(`update public.users set allow_dms=$1,updated_at=now() where id=$2 returning ${USER_COLUMNS}`, [allow, req.user.id]);
+  res.json({ user: publicUser(rows[0]) });
+}));
+
+/** Exact-match lookup only: you need someone's username to find them (no browsing). */
+router.get('/users/lookup', asyncRoute(async (req, res) => {
+  const username = cleanUsername(req.query.username);
+  if (!USERNAME_RE.test(username)) throw new HttpError(404, 'No one has that username.');
+  const { rows } = await pool.query(`select ${USER_COLUMNS} from public.users where lower(username)=$1`, [username]);
+  if (!rows[0]) throw new HttpError(404, 'No one has that username.');
+  const u = publicUser(rows[0]);
+  const blocked = await isBlocked(req.user.id, u.id);
+  const friend = await friendStatus(req.user.id, u.id);
+  res.json({ user: { id: u.id, name: u.name, username: u.username, avatarUrl: u.avatarUrl, verification: u.verification, college: u.college },
+    canMessage: u.id !== req.user.id && !blocked && (u.allowDms || friend === 'friends'), friend });
+}));
+
+/* -------------------------------- Friends -------------------------------- */
+async function friendStatus(me, other) {
+  const { rows } = await pool.query(
+    'select requester_id,status from public.friendships where (requester_id=$1 and addressee_id=$2) or (requester_id=$2 and addressee_id=$1)', [me, other]);
+  if (!rows[0]) return 'none';
+  if (rows[0].status === 'accepted') return 'friends';
+  return rows[0].requester_id === me ? 'outgoing' : 'incoming';
+}
+const areFriends = async (a, b) => (await friendStatus(a, b)) === 'friends';
+
+const friendLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 60, key: req => `friend:${req.user.id}`, message: 'Too many friend requests. Try again later.' });
+
+/** Send a request, or accept one they already sent you. */
+router.post('/friends/:userId', friendLimiter, asyncRoute(async (req, res) => {
+  const other = String(req.params.userId);
+  if (!UUID_RE.test(other) || other === req.user.id) throw new HttpError(400, 'Choose someone else.');
+  const { rowCount } = await pool.query('select 1 from public.users where id=$1', [other]);
+  if (!rowCount) throw new HttpError(404, 'This account no longer exists.');
+  if (await isBlocked(req.user.id, other)) throw new HttpError(403, 'You cannot add this person.');
+  const status = await friendStatus(req.user.id, other);
+  if (status === 'incoming') {
+    await pool.query("update public.friendships set status='accepted',responded_at=now() where requester_id=$1 and addressee_id=$2", [other, req.user.id]);
+    return res.json({ status: 'friends' });
+  }
+  if (status === 'none') await pool.query('insert into public.friendships(requester_id,addressee_id) values($1,$2) on conflict do nothing', [req.user.id, other]);
+  res.json({ status: status === 'friends' ? 'friends' : 'outgoing' });
+}));
+
+/** Remove a friend, cancel your request, or decline theirs. */
+router.delete('/friends/:userId', asyncRoute(async (req, res) => {
+  await pool.query('delete from public.friendships where (requester_id=$1 and addressee_id=$2) or (requester_id=$2 and addressee_id=$1)', [req.user.id, req.params.userId]);
+  res.json({ status: 'none' });
+}));
+
+router.get('/friends', asyncRoute(async (req, res) => {
+  const { rows } = await pool.query(`select f.status, f.requester_id, f.created_at, f.responded_at, u.id, u.name, u.username, u.college, u.email, u.email_verified_at, u.verified_at,
+      case when u.avatar_id is null then null else '/api/media/' || u.avatar_id end as avatar
+    from public.friendships f join public.users u on u.id = case when f.requester_id=$1 then f.addressee_id else f.requester_id end
+    where f.requester_id=$1 or f.addressee_id=$1 order by coalesce(f.responded_at, f.created_at) desc`, [req.user.id]);
+  const person = r => ({ id: r.id, name: r.name, username: r.username, college: r.college, avatarUrl: r.avatar,
+    verification: verificationOf({ email: r.email, email_verified_at: r.email_verified_at, verified_at: r.verified_at }), since: r.responded_at || r.created_at });
+  res.json({
+    friends: rows.filter(r => r.status === 'accepted').map(person),
+    incoming: rows.filter(r => r.status === 'pending' && r.requester_id !== req.user.id).map(person),
+    outgoing: rows.filter(r => r.status === 'pending' && r.requester_id === req.user.id).map(person)
+  });
+}));
+
 router.get('/users/:id', asyncRoute(async (req, res) => {
-  const { rows } = await pool.query(`select ${USER_COLUMNS} from public.users where id=$1`, [req.params.id]);
+  const key = String(req.params.id);
+  const { rows } = UUID_RE.test(key)
+    ? await pool.query(`select ${USER_COLUMNS} from public.users where id=$1`, [key])
+    : await pool.query(`select ${USER_COLUMNS} from public.users where lower(username)=$1`, [cleanUsername(key)]);
   if (!rows[0]) throw new HttpError(404, 'This account no longer exists.');
   const u = publicUser(rows[0]);
   const isSelf = u.id === req.user.id;
@@ -165,7 +253,9 @@ router.get('/users/:id', asyncRoute(async (req, res) => {
   }
   listings.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   const { rowCount: blocked } = await pool.query('select 1 from public.blocks where blocker_id=$1 and blocked_id=$2', [req.user.id, u.id]);
-  res.json({ user: profile, isSelf, blocked: Boolean(blocked), stats, badges: badgesFor(u, stats), entries: entries.map(entryOut), reviews, listings: listings.slice(0, 12) });
+  const friend = isSelf ? 'self' : await friendStatus(req.user.id, u.id);
+  const { rows: fc } = await pool.query("select count(*)::int as n from public.friendships where status='accepted' and (requester_id=$1 or addressee_id=$1)", [u.id]);
+  res.json({ user: { ...profile, allowDms: undefined }, isSelf, blocked: Boolean(blocked), friend, friendCount: fc[0].n, canMessage: !isSelf && !blocked && (u.allowDms || friend === 'friends'), stats, badges: badgesFor(u, stats), entries: entries.map(entryOut), reviews, listings: listings.slice(0, 12) });
 }));
 
 router.get('/profile/badges', asyncRoute(async (req, res) => {
@@ -230,6 +320,13 @@ async function ensureThread(userId, otherId, { kind = null, listingId = null, re
   return rows[0].id;
 }
 
+/** General chats are allowed unless the recipient switched them off; friends can always message. */
+async function canStartGeneralChat(me, other) {
+  const { rows } = await pool.query('select allow_dms from public.users where id=$1', [other]);
+  if (!rows[0]) return false;
+  return rows[0].allow_dms !== false || (await areFriends(me, other));
+}
+
 async function threadFor(id, userId) {
   const { rows } = await pool.query('select * from public.threads where id=$1 and (a_id=$2 or b_id=$2)', [id, userId]);
   if (!rows[0]) throw new HttpError(404, 'Conversation not found.');
@@ -237,7 +334,13 @@ async function threadFor(id, userId) {
 }
 
 router.post('/threads', asyncRoute(async (req, res) => {
-  const { userId, kind, listingId } = req.body || {};
+  const { kind, listingId } = req.body || {};
+  let { userId } = req.body || {};
+  if (!userId && req.body && req.body.username) {
+    const { rows } = await pool.query('select id from public.users where lower(username)=$1', [cleanUsername(req.body.username)]);
+    if (!rows[0]) throw new HttpError(404, 'No one has that username. Check the spelling.');
+    userId = rows[0].id;
+  }
   if (!userId || userId === req.user.id) throw new HttpError(400, 'Choose someone to message.');
   const { rowCount } = await pool.query('select 1 from public.users where id=$1', [userId]);
   if (!rowCount) throw new HttpError(404, 'This account no longer exists.');
@@ -250,6 +353,8 @@ router.post('/threads', asyncRoute(async (req, res) => {
     if (!rows[0]) throw new HttpError(404, 'This listing no longer exists.');
     if (rows[0].owner_id !== userId && rows[0].owner_id !== req.user.id) throw new HttpError(400, 'Listing chats are with the person who posted it.');
     context = { kind, listingId };
+  } else if (!(await canStartGeneralChat(req.user.id, userId))) {
+    throw new HttpError(403, 'This person only accepts messages from friends. Send them a friend request instead.', { friendsOnly: true });
   }
   res.status(201).json({ id: await ensureThread(req.user.id, userId, context) });
 }));
@@ -263,7 +368,7 @@ function listingTitleSql() {
 router.get('/threads', asyncRoute(async (req, res) => {
   const { rows } = await pool.query(`select t.id,t.listing_kind,t.listing_id,t.last_message_at,
       case t.listing_kind ${listingTitleSql()} end as listing_title,
-      o.id as other_id,o.name as other_name,o.email_verified_at,o.verified_at,o.email as other_email,
+      o.id as other_id,o.name as other_name,o.username as other_username,o.email_verified_at,o.verified_at,o.email as other_email,
       case when o.avatar_id is null then null else '/api/media/' || o.avatar_id end as other_avatar,
       (select body from public.messages m where m.thread_id=t.id order by created_at desc limit 1) as last_body,
       (select sender_id from public.messages m where m.thread_id=t.id order by created_at desc limit 1) as last_sender,
@@ -273,7 +378,7 @@ router.get('/threads', asyncRoute(async (req, res) => {
   res.json({ items: rows.map(r => ({
     id: r.id, listingKind: r.listing_kind, listingId: r.listing_id, listingTitle: r.listing_title, lastMessageAt: r.last_message_at,
     lastBody: r.last_body, lastFromMe: r.last_sender === req.user.id, unread: r.unread,
-    other: { id: r.other_id, name: r.other_name, avatarUrl: r.other_avatar, verification: publicUser({ email: r.other_email, email_verified_at: r.email_verified_at, verified_at: r.verified_at }).verification }
+    other: { id: r.other_id, name: r.other_name, username: r.other_username, avatarUrl: r.other_avatar, verification: publicUser({ email: r.other_email, email_verified_at: r.email_verified_at, verified_at: r.verified_at }).verification }
   })) });
 }));
 
@@ -298,6 +403,10 @@ router.post('/threads/:id/messages', msgLimiter, asyncRoute(async (req, res) => 
   const t = await threadFor(req.params.id, req.user.id);
   const other = t.a_id === req.user.id ? t.b_id : t.a_id;
   if (await isBlocked(req.user.id, other)) throw new HttpError(403, 'You cannot message this person.');
+  // A general chat (not about a listing or a job) respects the recipient's privacy setting.
+  if (!t.listing_id && !t.request_id && !(await canStartGeneralChat(req.user.id, other))) {
+    throw new HttpError(403, 'This person only accepts messages from friends now.', { friendsOnly: true });
+  }
   const v = assertValid(validateForm(forms.message, req.body));
   const { rows } = await pool.query('insert into public.messages(thread_id,sender_id,body) values($1,$2,$3) returning id,body,created_at', [t.id, req.user.id, v.body]);
   await pool.query('update public.threads set last_message_at=now() where id=$1', [t.id]);

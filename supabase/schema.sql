@@ -327,5 +327,39 @@ alter table public.reviews enable row level security;
 alter table public.gigs drop constraint if exists gigs_status_check;
 alter table public.gigs add constraint gigs_status_check check (status in ('Open','In progress','Completed','Archived'));
 
+-- ---------------------------------------------------------------------------
+-- v5: usernames, message privacy and friends.
+-- ---------------------------------------------------------------------------
+alter table public.users add column if not exists username text;
+-- false = only friends (and people you are working with) can start a chat with you
+alter table public.users add column if not exists allow_dms boolean not null default true;
+-- Give every existing account a username: first name + 5 characters of its id.
+update public.users set username = lower(coalesce(nullif(regexp_replace(split_part(name, ' ', 1), '[^a-zA-Z0-9]', '', 'g'), ''), 'student'))
+  || '_' || substr(replace(id::text, '-', ''), 1, 5) where username is null;
+create unique index if not exists users_username_idx on public.users (lower(username));
+-- New accounts (password, Google or otherwise) get a username automatically; they can change it later.
+create or replace function public.set_default_username() returns trigger language plpgsql as $fn$
+begin
+  if new.username is null or new.username = '' then
+    new.username := lower(coalesce(nullif(regexp_replace(split_part(new.name, ' ', 1), '[^a-zA-Z0-9]', '', 'g'), ''), 'student'))
+      || '_' || substr(replace(new.id::text, '-', ''), 1, 5);
+  end if;
+  return new;
+end $fn$;
+drop trigger if exists users_default_username on public.users;
+create trigger users_default_username before insert on public.users for each row execute function public.set_default_username();
+
+create table if not exists public.friendships (
+  requester_id uuid not null references public.users(id) on delete cascade,
+  addressee_id uuid not null references public.users(id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending','accepted')),
+  created_at timestamptz not null default now(),
+  responded_at timestamptz,
+  primary key (requester_id, addressee_id),
+  check (requester_id <> addressee_id)
+);
+create index if not exists friendships_addressee_idx on public.friendships(addressee_id, status);
+alter table public.friendships enable row level security;
+
 -- The application server connects through DATABASE_URL and enforces ownership checks
 -- before every write. Keep the database role private; never expose DATABASE_URL.

@@ -7,10 +7,10 @@
  * person hiring can talk). New messages arrive by polling every 3 seconds
  * while a conversation is open; opening it marks messages as read.
  */
-import { $, esc, timeAgo, formatDate } from '../core/dom.js';
+import { $, esc, timeAgo, formatDate, debounce } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { get, post } from '../core/api.js';
-import { toast, emptyState, confirmDialog } from '../core/ui.js';
+import { get, post, del } from '../core/api.js';
+import { toast, emptyState, confirmDialog, openModal, busy } from '../core/ui.js';
 import { avatar } from '../core/images.js';
 import { tick } from '../core/trust.js';
 import { kindLabel, kindRoute } from '../modules.js';
@@ -22,7 +22,7 @@ function threadRow(t, active) {
   return `<a class="thread-row ${t.id === active ? 'active' : ''} ${t.unread ? 'unread' : ''}" href="#/messages/${t.id}">
     ${avatar(t.other.name, t.other.avatarUrl, 'sm')}
     <div class="grow"><div class="row between"><b class="title">${esc(t.other.name)}${tick(t.other.verification)}</b><span class="tiny muted nowrap">${esc(timeAgo(t.lastMessageAt))}</span></div>
-      ${t.listingTitle ? `<div class="tiny thread-ctx">${esc(kindLabel[t.listingKind] || '')} · ${esc(t.listingTitle)}</div>` : ''}
+      ${t.listingTitle ? `<div class="tiny thread-ctx">${esc(kindLabel[t.listingKind] || '')} · ${esc(t.listingTitle)}</div>` : t.other.username ? `<div class="tiny muted">@${esc(t.other.username)}</div>` : ''}
       <div class="small muted preview">${t.lastBody ? `${t.lastFromMe ? 'You: ' : ''}${esc(t.lastBody)}` : '<i>No messages yet</i>'}</div></div>
     ${t.unread ? `<span class="count">${t.unread}</span>` : ''}
   </a>`;
@@ -51,11 +51,14 @@ export async function renderMessages({ el, param, isCurrent, refreshBadges }) {
 
   el.innerHTML = `
     <div class="page-head"><div><span class="eyebrow"><span class="dot"></span>Direct messages</span><h1 style="margin-top:12px">Messages</h1>
-      <p>Talk to posters about a listing, or with the person you are working with after a request is accepted.</p></div></div>
+      <p>Message anyone by their @username, talk to posters about a listing, or chat with the person you are working with.</p></div>
+      <div class="actions"><button class="btn btn-primary" data-new-chat>${icon('edit', 'icon-sm')}New message</button></div></div>
     <div class="chat ${activeId ? 'has-active' : ''}">
       <aside class="chat-list card flush">
+        <div class="segmented chat-tabs" role="tablist"><button data-pane="chats" class="active">Chats</button><button data-pane="friends">Friends <span class="pill-count" id="fr-count"></span></button></div>
         <div class="chat-search">${icon('search', 'icon-sm')}<input class="input" id="thread-q" type="search" placeholder="Search people or listings" aria-label="Search conversations"></div>
         <div id="thread-list"></div>
+        <div id="friends-pane" class="hidden"></div>
       </aside>
       <section class="chat-pane card flush" id="chat-pane"></section>
     </div>`;
@@ -171,6 +174,30 @@ export async function renderMessages({ el, param, isCurrent, refreshBadges }) {
 
   $('#thread-q', el).addEventListener('input', drawList);
   el.addEventListener('click', async event => {
+    if (event.target.closest('[data-new-chat]')) return openNewChat();
+    const pane = event.target.closest('[data-pane]');
+    if (pane) {
+      el.querySelectorAll('[data-pane]').forEach(b => b.classList.toggle('active', b === pane));
+      const friends = pane.dataset.pane === 'friends';
+      $('#thread-list', el).classList.toggle('hidden', friends);
+      $('.chat-search', el).classList.toggle('hidden', friends);
+      $('#friends-pane', el).classList.toggle('hidden', !friends);
+      if (friends) drawFriends();
+      return;
+    }
+    const fa = event.target.closest('[data-friend-act]');
+    if (fa) {
+      const id = fa.dataset.user, act = fa.dataset.friendAct;
+      const restore = busy(fa);
+      try {
+        if (act === 'accept') { await post(`/api/friends/${id}`); toast('You are now friends.'); }
+        if (act === 'decline' || act === 'cancel') await del(`/api/friends/${id}`);
+        if (act === 'remove' && await confirmDialog({ title: 'Remove friend?', message: 'You can add each other again later.', confirmLabel: 'Remove', danger: true })) { await del(`/api/friends/${id}`); toast('Removed.'); }
+        if (act === 'message') { await startChat(id); return; }
+        await drawFriends(); refreshBadges();
+      } catch (error) { restore(); toast(error.message, 'error'); }
+      return;
+    }
     const row = event.target.closest('.thread-row');
     if (row) { event.preventDefault(); history.replaceState(null, '', row.getAttribute('href')); return openThread(row.getAttribute('href').split('/').pop()); }
     if (event.target.closest('.chat-back')) { event.preventDefault(); history.replaceState(null, '', '#/messages'); return openThread(null); }
@@ -182,11 +209,90 @@ export async function renderMessages({ el, param, isCurrent, refreshBadges }) {
     }
   });
 
+  async function drawFriends() {
+    const slot = $('#friends-pane', el);
+    try {
+      const f = await get('/api/friends');
+      $('#fr-count', el).textContent = f.incoming.length ? f.incoming.length : '';
+      const person = (p, actions) => `<div class="friend-row">${avatar(p.name, p.avatarUrl, 'sm')}
+        <a class="grow" href="#/u/${p.id}" style="color:inherit;text-decoration:none;min-width:0"><b class="title">${esc(p.name)}${tick(p.verification)}</b><div class="tiny muted">@${esc(p.username || '')}${p.college ? ` · ${esc(p.college)}` : ''}</div></a>
+        <div class="row">${actions}</div></div>`;
+      slot.innerHTML = `
+        <form class="add-friend" id="add-friend"><span class="at">@</span><input name="username" placeholder="Add a friend by username" autocomplete="off" aria-label="Username"><button class="btn btn-sm" type="submit">Add</button></form>
+        ${f.incoming.length ? `<div class="pane-label">Requests · ${f.incoming.length}</div>${f.incoming.map(p => person(p, `<button class="btn btn-primary btn-sm" data-friend-act="accept" data-user="${p.id}">Accept</button><button class="btn btn-ghost btn-sm" data-friend-act="decline" data-user="${p.id}">Decline</button>`)).join('')}` : ''}
+        <div class="pane-label">Friends · ${f.friends.length}</div>
+        ${f.friends.map(p => person(p, `<button class="btn btn-ghost btn-icon btn-sm" data-friend-act="message" data-user="${p.id}" aria-label="Message">${icon('message', 'icon-sm')}</button><button class="btn btn-ghost btn-icon btn-sm" data-friend-act="remove" data-user="${p.id}" aria-label="Remove friend">${icon('x', 'icon-sm')}</button>`)).join('') || '<p class="small muted" style="padding:0 12px">No friends yet. Add someone by their username.</p>'}
+        ${f.outgoing.length ? `<div class="pane-label">Sent · ${f.outgoing.length}</div>${f.outgoing.map(p => person(p, `<button class="btn btn-ghost btn-sm" data-friend-act="cancel" data-user="${p.id}">Cancel</button>`)).join('')}` : ''}`;
+      $('#add-friend', el).addEventListener('submit', async e => {
+        e.preventDefault();
+        const name = e.target.elements.username.value.trim().replace(/^@/, '');
+        if (!name) return;
+        try {
+          const { user } = await get(`/api/users/lookup?username=${encodeURIComponent(name)}`);
+          const r = await post(`/api/friends/${user.id}`);
+          toast(r.status === 'friends' ? `You and ${user.name} are now friends.` : `Friend request sent to ${user.name}.`);
+          drawFriends();
+        } catch (error) { toast(error.message, 'error'); }
+      });
+    } catch (error) { slot.innerHTML = `<p class="small muted" style="padding:12px">${esc(error.message)}</p>`; }
+  }
+  get('/api/friends').then(f => { const n = f.incoming.length; const c = $('#fr-count', el); if (c) c.textContent = n || ''; }).catch(() => {});
+
   await openThread(activeId);
   pollTimer = setTimeout(poll, POLL_MS);
   listTimer = setTimeout(pollList, LIST_MS);
   return () => { clearTimeout(pollTimer); clearTimeout(listTimer); };
 }
+
+/**
+ * "New message": type someone's exact @username. Shows who it is before you
+ * write, and explains if they only accept messages from friends.
+ */
+function openNewChat() {
+  let found = null;
+  openModal({
+    title: 'New message',
+    subtitle: 'Type their exact username. There is no directory, so only people who share their username can be found.',
+    body: `<form id="new-chat"><div class="field"><label for="nc-user">Username</label>
+        <div class="at-input"><span>@</span><input id="nc-user" name="username" autocomplete="off" spellcheck="false" placeholder="e.g. priya_3fa2c" autofocus></div></div>
+      <div id="nc-result" class="nc-result"></div>
+      <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary" type="submit" disabled>${icon('message', 'icon-sm')}Message</button></div></form>`,
+    onMount(modal, close) {
+      const form = $('#new-chat', modal);
+      const out = $('#nc-result', modal);
+      const submit = form.querySelector('[type=submit]');
+      const lookup = debounce(async value => {
+        const name = value.trim().replace(/^@/, '');
+        found = null; submit.disabled = true;
+        if (name.length < 3) { out.innerHTML = ''; return; }
+        out.innerHTML = '<span class="small muted">Looking…</span>';
+        try {
+          const r = await get(`/api/users/lookup?username=${encodeURIComponent(name)}`);
+          found = r;
+          out.innerHTML = `<div class="friend-row">${avatar(r.user.name, r.user.avatarUrl, 'sm')}<div class="grow"><b>${esc(r.user.name)}${tick(r.user.verification)}</b><div class="tiny muted">@${esc(r.user.username)}${r.user.college ? ` · ${esc(r.user.college)}` : ''}</div></div>
+            ${r.friend === 'friends' ? '<span class="badge success">Friends</span>' : ''}</div>
+            ${r.canMessage ? '' : `<div class="notice">${icon('lock')}<span>${r.user.id === state_user_id() ? 'That is you.' : `@${esc(r.user.username)} only accepts messages from friends.`}</span>
+              ${r.user.id !== state_user_id() && r.friend === 'none' ? `<button type="button" class="btn btn-sm" data-add-friend="${r.user.id}" style="margin-left:auto">Add friend</button>` : r.friend === 'outgoing' ? '<span class="small" style="margin-left:auto">Request sent</span>' : ''}</div>`}`;
+          submit.disabled = !r.canMessage;
+        } catch (error) { out.innerHTML = `<span class="small" style="color:var(--danger)">${esc(error.message)}</span>`; }
+      }, 300);
+      form.elements.username.addEventListener('input', e => lookup(e.target.value));
+      out.addEventListener('click', async e => {
+        const btn = e.target.closest('[data-add-friend]');
+        if (!btn) return;
+        try { await post(`/api/friends/${btn.dataset.addFriend}`); btn.replaceWith(Object.assign(document.createElement('span'), { className: 'small', textContent: 'Request sent', style: 'margin-left:auto' })); toast('Friend request sent.'); }
+        catch (error) { toast(error.message, 'error'); }
+      });
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!found || !found.canMessage) return;
+        const restore = busy(submit);
+        try { close(); await startChat(found.user.id); } catch (error) { restore(); toast(error.message, 'error'); }
+      });
+    }
+  });
+}
+const state_user_id = () => (window.__svUserId || '');
 
 /** Start (or reopen) a conversation and go to it. Used by listings and profiles. */
 export async function startChat(userId, { kind, listingId } = {}) {

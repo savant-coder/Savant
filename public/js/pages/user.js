@@ -41,6 +41,13 @@ function section(title, list, empty) {
   return `<div class="card"><h3 style="margin-bottom:10px">${esc(title)}</h3>${list.length ? `<div class="entries">${list.map(e => entryHtml(e)).join('')}</div>` : `<p class="small muted">${esc(empty)}</p>`}</div>`;
 }
 
+function friendLabel(status) {
+  return {
+    friends: `${icon('check', 'icon-sm')}Friends`, outgoing: `${icon('clock', 'icon-sm')}Request sent`,
+    incoming: `${icon('plus', 'icon-sm')}Accept friend request`, none: `${icon('plus', 'icon-sm')}Add friend`
+  }[status] || `${icon('plus', 'icon-sm')}Add friend`;
+}
+
 const safeLinks = text => String(text || '').split(/\s+/).filter(u => /^https?:\/\/[^\s]+\.[^\s]+$/i.test(u)).slice(0, 5);
 
 export async function renderUser({ el, param }) {
@@ -62,6 +69,7 @@ export async function renderUser({ el, param }) {
         ${avatar(u.name, u.avatarUrl, 'xxl')}
         <div class="grow">
           <h1 class="profile-name">${esc(u.name)}${tick(u.verification, { withLabel: true })}</h1>
+          <p class="profile-handle">@${esc(u.username || '')} · ${data.friendCount} friend${data.friendCount === 1 ? '' : 's'}</p>
           ${u.headline ? `<p class="profile-headline">${esc(u.headline)}</p>` : ''}
           <p class="small muted">${esc([u.course, u.college, u.city].filter(Boolean).join(' · '))} · Member since ${esc(formatDate(u.createdAt, { month: 'short', year: 'numeric' }))}</p>
           <div class="row wrap" style="margin-top:10px">${s.review_count ? `${stars(s.rating)}<b>${s.rating.toFixed(1)}</b><span class="small muted">${s.review_count} review${s.review_count === 1 ? '' : 's'}</span>` : '<span class="small muted">No reviews yet</span>'}
@@ -69,7 +77,8 @@ export async function renderUser({ el, param }) {
         </div>
         <div class="profile-actions">
           ${data.isSelf ? `<a class="btn" href="#/profile">${icon('edit', 'icon-sm')}Edit profile</a>` : `
-            <button class="btn btn-primary" data-message ${data.blocked ? 'disabled' : ''}>${icon('message', 'icon-sm')}Message</button>
+            <button class="btn btn-primary" data-message ${data.canMessage ? '' : 'disabled'} title="${data.canMessage ? '' : 'Only accepts messages from friends'}">${icon('message', 'icon-sm')}Message</button>
+            <button class="btn ${data.friend === 'friends' ? 'is-friends' : ''}" data-friend>${friendLabel(data.friend)}</button>
             <button class="btn btn-ghost btn-sm" data-block>${data.blocked ? 'Unblock' : 'Block'}</button>`}
           ${isAdmin && !data.isSelf ? `<button class="btn btn-sm" data-verify>${u.verification === 'verified' ? 'Remove verification' : 'Verify student'}</button>` : ''}
         </div>
@@ -108,6 +117,21 @@ export async function renderUser({ el, param }) {
     </div>`;
 
   el.addEventListener('click', async event => {
+    const friendBtn = event.target.closest('[data-friend]');
+    if (friendBtn) {
+      try {
+        if (data.friend === 'friends' || data.friend === 'outgoing') {
+          if (data.friend === 'friends' && !await confirmDialog({ title: `Remove ${u.name} as a friend?`, message: 'You can add each other again later.', confirmLabel: 'Remove', danger: true })) return;
+          await del(`/api/friends/${u.id}`); data.friend = 'none';
+        } else {
+          data.friend = (await post(`/api/friends/${u.id}`)).status;
+          toast(data.friend === 'friends' ? `You and ${u.name} are now friends.` : 'Friend request sent.');
+        }
+        friendBtn.innerHTML = friendLabel(data.friend);
+        friendBtn.classList.toggle('is-friends', data.friend === 'friends');
+      } catch (error) { toast(error.message, 'error'); }
+      return;
+    }
     if (event.target.closest('[data-message]')) {
       try { await startChat(u.id); } catch (error) { toast(error.message, 'error'); }
     }

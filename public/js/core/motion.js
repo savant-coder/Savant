@@ -81,7 +81,8 @@ export function startLoader() {
   let total = 1, done = 0;       // one implicit task: the minimum display time
   let shown = 0;
   const started = performance.now();
-  const MIN_MS = reducedMotion() ? 0 : 1400;
+  // Long enough for the odometer digits to visibly roll through the numbers.
+  const MIN_MS = reducedMotion() ? 0 : 2600;
 
   const render = value => {
     const v = Math.max(0, Math.min(100, Math.round(value)));
@@ -98,22 +99,27 @@ export function startLoader() {
   let resolveFinish;
   const finished = new Promise(r => { resolveFinish = r; });
   let finishing = false;
+  let lastTick = performance.now();
   const tick = now => {
+    // Time-based easing: the count moves at the same speed even if the device is busy.
+    const dt = Math.min(0.25, (now - lastTick) / 1000);
+    lastTick = now;
     const timeShare = Math.min(1, (now - started) / Math.max(1, MIN_MS));
     // Real progress, with the minimum time counted as one task. Creep a little
     // while waiting so the counter never looks frozen.
     const target = ((done + timeShare) / (total + 1)) * 100;
-    shown += (target - shown) * 0.12 + 0.05;
+    shown += (target - shown) * (1 - Math.exp(-dt * 3.2)) + dt * 2.4;
     if (shown > target) shown = target;
     render(shown);
     if (finishing && shown >= 99.5) {
       render(100);
+      // At 100 the curtain goes quickly: no lingering on the final number.
       setTimeout(() => {
         document.documentElement.classList.add('is-ready');
         el.classList.add('done');
-        setTimeout(() => el.remove(), 1300);
+        setTimeout(() => el.remove(), 700);
         resolveFinish();
-      }, 180);
+      }, 90);
       return;
     }
     requestAnimationFrame(tick);

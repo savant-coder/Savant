@@ -64,13 +64,22 @@ const routeParam = () => decodeURIComponent(routeParts()[1] || '');
 export const navigate = route => { if (currentRoute() === route) renderRoute(); else location.hash = `#/${route}`; };
 
 /* --------------------------------- Theme ---------------------------------- */
+/** Sun/moon: switch to the paired light or dark scheme (Studio <-> Midnight, etc.). */
 function toggleTheme() {
-  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = next;
-  setBackgroundTheme(next === 'dark');
-  prefs.set('theme', next);
-  $$('[data-action="theme"]').forEach(b => { b.innerHTML = icon(next === 'dark' ? 'sun' : 'moon'); });
+  if (window.svToggleMode) window.svToggleMode();
+  else {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    prefs.set('theme', next);
+    window.dispatchEvent(new CustomEvent('sv-scheme'));
+  }
 }
+// Any scheme or accent change: refresh the 3D colours and the sun/moon icon.
+window.addEventListener('sv-scheme', () => {
+  requestAnimationFrame(() => setBackgroundTheme());
+  const dark = document.documentElement.dataset.theme === 'dark';
+  $$('[data-action="theme"]').forEach(b => { b.innerHTML = icon(dark ? 'sun' : 'moon'); });
+});
 
 /* --------------------------------- Shell ---------------------------------- */
 function renderShell() {
@@ -118,11 +127,13 @@ function renderNav() {
 /** Refresh the unread inbox badge; notify when new requests arrive. */
 export async function refreshBadges({ notify = false } = {}) {
   try {
-    const { pending, unreadMessages = 0 } = await get('/api/inbox/count');
+    const { pending, unreadMessages = 0, friendRequests = 0 } = await get('/api/inbox/count');
     if (notify && pending > state.badges.inbox) toast(`You have ${pending - state.badges.inbox} new request${pending - state.badges.inbox === 1 ? '' : 's'} in your Inbox.`);
     if (notify && unreadMessages > state.badges.messages && currentRoute() !== 'messages') toast(`New message${unreadMessages - state.badges.messages === 1 ? '' : 's'} waiting in Messages.`);
     state.badges.inbox = pending;
-    state.badges.messages = unreadMessages;
+    if (notify && friendRequests > (state.badges.friends || 0)) toast('New friend request. See Messages, Friends.');
+    state.badges.friends = friendRequests;
+    state.badges.messages = unreadMessages + friendRequests;
     renderNav();
   } catch { /* offline or logged out: keep the old badge */ }
 }
@@ -343,6 +354,7 @@ window.addEventListener('hashchange', renderRoute);
 /* ---------------------------------- Boot ---------------------------------- */
 function enterApp(user, previousLoginAt, isNew) {
   state.user = user;
+  window.__svUserId = user.id;
   stopAuthScene();
   if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/dashboard');
   renderShell();

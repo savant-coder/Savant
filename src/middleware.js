@@ -147,7 +147,7 @@ async function requireCaptcha(req, res, next) {
 }
 
 /* ------------------------------ Authentication ------------------------------ */
-const USER_COLUMNS = 'id,name,email,role,college,course,city,bio,skills,monthly_budget,email_verified_at,created_at,last_login_at,avatar_id,headline,links,resume_id,verified_at';
+const USER_COLUMNS = 'id,name,email,role,college,course,city,bio,skills,monthly_budget,email_verified_at,created_at,last_login_at,avatar_id,headline,links,resume_id,verified_at,username,allow_dms';
 
 /** College-looking email domains count as verified students (e.g. .edu, .ac.in, .edu.in). */
 const COLLEGE_DOMAIN = /@([\w-]+\.)*(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/i;
@@ -163,7 +163,8 @@ function publicUser(u) {
     city: u.city, bio: u.bio, skills: u.skills, monthlyBudget: Number(u.monthly_budget || 0),
     emailVerified: Boolean(u.email_verified_at), createdAt: u.created_at, lastLoginAt: u.last_login_at,
     avatarUrl: u.avatar_id ? `/api/media/${u.avatar_id}` : null,
-    headline: u.headline || '', links: u.links || '', resumeId: u.resume_id || null, verification: verificationOf(u)
+    headline: u.headline || '', links: u.links || '', resumeId: u.resume_id || null, verification: verificationOf(u),
+    username: u.username || null, allowDms: u.allow_dms !== false
   };
 }
 
