@@ -29,6 +29,23 @@ Open <http://localhost:3000>.
 - SQL queries use parameters; database writes enforce authenticated ownership checks.
 - `DATABASE_URL`, `SESSION_SECRET`, SMTP credentials, and the reCAPTCHA secret must stay server-side and must never be committed.
 
+## Account deletion
+
+The Profile Studio page includes **Account settings → Delete Account**. Deletion requires the current password and typing `DELETE`. The endpoint is authenticated, same-origin protected, and runs inside a PostgreSQL transaction. The schema's existing `ON DELETE CASCADE` constraints remove records owned by the user, including profile versions, listings, posts, transactions, proposals, enquiries, and tutoring requests. Sessions are deleted explicitly. Requests authored by other users are preserved, with target references to the deleted user's listings anonymized. The current schema has no uploaded-file table or storage integration. **No database schema change is required.**
+
+### Run the integration test locally
+
+Use a dedicated, disposable Supabase/PostgreSQL test database. The integration test deliberately requires `TEST_DATABASE_URL` rather than using `DATABASE_URL`, because it deletes test data and creates a temporary foreign-key blocker.
+
+1. Create a separate test database and run `supabase/schema.sql` in its SQL editor.
+2. Add its database connection string as `TEST_DATABASE_URL` in your local, uncommitted `.env` file. Never use your production database for this test.
+3. Make sure your `.env` also has a `SESSION_SECRET` of at least 32 characters. If your Supabase connection requires SSL, set `DATABASE_SSL=true`.
+4. Run `npm install`, then `npm test`.
+
+The test checks logged-out, cross-origin, incorrect-password, and wrong-confirmation rejection; rollback when a foreign-key restriction blocks deletion; cascading removal of user-owned records; preservation of another user's proposal and transaction; anonymization of the proposal's deleted-listing reference; and invalidation of all sessions. Without `TEST_DATABASE_URL`, the test is reported as skipped and does not touch the configured app database.
+
+To test the UI, start the app against a disposable database with `npm start`, create a test account, and use **Profile Studio → Account settings → Delete Account**. Verify incorrect password shows an error without deleting the account, then confirm with the correct password and the exact word `DELETE`. The account should be returned to Login and its previous session should no longer access protected APIs.
+
 ## Persistence
 
 New accounts start with blank profile fields. Listings, profiles, posts, applications, and transactions are stored in Supabase and remain available after browser refreshes and server restarts.
