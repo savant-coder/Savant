@@ -197,7 +197,7 @@ router.get('/summary', asyncRoute(async (req, res) => {
   const { rows: activity } = await pool.query(`select * from (
       select 'gigs' as kind,g.title,u.name as who,g.created_at from public.gigs g join public.users u on u.id=g.owner_id
       union all select 'products',p.title,u.name,p.created_at from public.products p join public.users u on u.id=p.owner_id
-      union all select 'tutors',t.subject,u.name,t.created_at from public.tutors t join public.users u on u.id=t.owner_id
+      union all select 'tutors',t.name || ' · ' || t.subject,u.name,t.created_at from public.tutors t join public.users u on u.id=t.owner_id
       union all select 'posts',p.title,u.name,p.created_at from public.posts p join public.users u on u.id=p.owner_id
       union all select 'startups',s.name,u.name,s.created_at from public.startups s join public.users u on u.id=s.owner_id
     ) a order by created_at desc limit 6`);

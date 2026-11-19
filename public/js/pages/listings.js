@@ -212,9 +212,12 @@ export async function renderListings(kind, { el, isCurrent }) {
   const view = { q: '', chip: 'All', status: 'All', mine: false, sort: hasDeadline ? 'deadline' : 'newest', layout: prefs.get(`layout-${kind}`, 'grid'), tableSort: { key: null, dir: 1 } };
   let items = (await get(`/api/${kind}`)).items;
 
-  const sortOptions = [['newest', 'Newest first'], ['oldest', 'Oldest first'], ...(m.price ? [['low', 'Lowest price'], ['high', 'Highest price']] : []), ['az', 'A → Z'], ...(hasDeadline ? [['deadline', 'Deadline soonest']] : [])];
+  // Deadline-driven modules sort by deadline, recency and reward; marketplaces by price.
+  const sortOptions = hasDeadline
+    ? [['deadline', 'Deadline soonest'], ['newest', 'Newest first'], ['high', kind === 'opportunities' ? 'Highest stipend' : 'Highest prize pool'], ['az', 'A → Z']]
+    : [['newest', 'Newest first'], ['oldest', 'Oldest first'], ...(m.price ? [['low', 'Lowest price'], ['high', 'Highest price']] : []), ['az', 'A → Z']];
   el.innerHTML = `
-    <div class="page-head"><div><h1>${esc(m.title)}</h1><p>${esc(m.description)}</p></div>
+    <div class="page-head"><div><span class="eyebrow"><span class="dot"></span>Module ${String(Object.keys(modules).indexOf(kind) + 1).padStart(2, '0')} · ${plural(items.length, 'listing')}</span><h1 style="margin-top:12px">${esc(m.title)}</h1><p>${esc(m.description)}</p></div>
       <div class="actions"><button class="btn btn-primary" data-new>${icon('plus', 'icon-sm')}${esc(m.addLabel)}</button></div></div>
     <div class="toolbar">
       <div class="search-box">${icon('search')}<input class="input" id="list-q" type="search" placeholder="Search ${esc(m.title)}…" aria-label="Search"></div>

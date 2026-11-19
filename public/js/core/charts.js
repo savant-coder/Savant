@@ -5,7 +5,7 @@
  */
 import { esc, money, compactMoney } from './dom.js';
 
-export const PALETTE = ['#739FC4', '#9B5442', '#55775E', '#C49A6C', '#3A211C', '#B0D2ED', '#80685D', '#D08770'];
+export const PALETTE = ['#1a2ffb', '#c1ff00', '#ff4c41', '#8832f7', '#19c2b0', '#ff8a3d', '#ffc93c', '#2b2e3a'];
 
 /** Attach a floating tooltip to every element in `root` that has data-tip. */
 export function bindTooltips(root) {
@@ -25,6 +25,10 @@ export function bindTooltips(root) {
  * Grouped bars. series = [{ name, color, values: [] }], labels = ['Jan', ...]
  */
 export function barChart({ labels, series, height = 220 }) {
+  // No data: show a friendly empty state instead of a flat chart with repeated ₹0 ticks.
+  if (!series.some(s => s.values.some(v => v > 0))) {
+    return `<div class="empty" style="padding:44px 20px"><h3>No transactions yet</h3><p>Add income or expenses and your 6-month trend appears here.</p></div>`;
+  }
   const width = 560;
   const pad = { top: 12, right: 8, bottom: 26, left: 48 };
   const max = Math.max(1, ...series.flatMap(s => s.values));
@@ -52,6 +56,7 @@ export function barChart({ labels, series, height = 220 }) {
 }
 
 function niceMax(v) {
+  if (v <= 5) return 5; // keeps every tick a distinct whole rupee value
   const pow = 10 ** Math.floor(Math.log10(v));
   const n = v / pow;
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * pow;

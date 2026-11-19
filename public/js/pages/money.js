@@ -89,7 +89,7 @@ export async function renderMoney({ el, isCurrent }) {
     const top = insights.categories[0];
 
     el.innerHTML = `
-      <div class="page-head"><div><h1>Money Matters</h1><p>Track income, spending and progress towards your goals.</p></div>
+      <div class="page-head"><div><span class="eyebrow"><span class="dot"></span>Private · only you can see this</span><h1 style="margin-top:12px">Money Matters</h1><p>Track income, spending and progress towards your goals.</p></div>
         <div class="actions"><button class="btn" data-budget>${icon('target', 'icon-sm')}${budget ? 'Edit budget' : 'Set budget'}</button>
         <button class="btn btn-primary" data-new>${icon('plus', 'icon-sm')}Add transaction</button></div></div>
 
@@ -124,7 +124,7 @@ export async function renderMoney({ el, isCurrent }) {
       </div>`;
     $('#bar', el).innerHTML = barChart({
       labels: insights.months.map(m => m.label),
-      series: [{ name: 'Income', color: '#739FC4', values: insights.months.map(m => m.income) }, { name: 'Expenses', color: '#9B5442', values: insights.months.map(m => m.expense) }]
+      series: [{ name: 'Income', color: '#1a2ffb', values: insights.months.map(m => m.income) }, { name: 'Expenses', color: '#ff4c41', values: insights.months.map(m => m.expense) }]
     });
     $('#tx-q', el).addEventListener('input', e => { view.q = e.target.value; drawTable(); });
     drawTable();

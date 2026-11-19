@@ -7,6 +7,7 @@ import { icon } from '../core/icons.js';
 import { get } from '../core/api.js';
 import { state } from '../core/state.js';
 import { ring } from '../core/charts.js';
+import { crosses, marquee } from '../core/motion.js';
 import { modules, kindLabel, kindIcon, kindRoute } from '../modules.js';
 
 export function profileScore(u) {
@@ -34,20 +35,24 @@ export async function renderDashboard({ el }) {
   el.innerHTML = `
     <section class="welcome">
       <div>
-        <h1>${isNew ? 'Welcome aboard' : greeting()}, ${esc(u.name.split(' ')[0])}${isNew ? ' 🎉' : '.'}</h1>
-        <p>${isNew ? 'Your email is verified and your workspace is ready. Start by completing your profile.' : `Here's what's happening across your student ecosystem today.`}</p>
-        ${prevLogin ? `<p class="small" style="margin-top:8px">${icon('shield', 'icon-sm')} Last login: ${esc(formatDateTime(prevLogin))}. Not you? <a href="#/profile">Review security</a></p>` : ''}
+        <span class="eyebrow"><span class="dot"></span>${esc(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }))}</span>
+        <h1 style="margin-top:14px">${isNew ? 'Welcome aboard' : greeting()}, ${esc(u.name.split(' ')[0])}.</h1>
       </div>
-      <div class="row wrap">
-        <a class="btn" href="#/profile">${icon('user', 'icon-sm')}Profile ${score}%</a>
-        <button class="btn btn-primary" data-action="quick-create">${icon('plus', 'icon-sm')}Create</button>
+      <div class="hero-side">
+        <p>${isNew ? 'Your email is verified and your workspace is ready. Start by completing your profile.' : `Earn, learn and build. Here's what's happening across your campus today.`}</p>
+        ${prevLogin ? `<p class="small muted">${icon('shield', 'icon-sm')} Last login ${esc(formatDateTime(prevLogin))}. Not you? <a href="#/profile">Review security</a></p>` : ''}
+        <div class="row wrap">
+          <button class="btn btn-cta" data-action="quick-create"><span class="cta-dot"></span><span class="cta-text">Create something</span><span class="cta-arrow">${icon('arrowRight', 'icon-sm')}</span></button>
+          <a class="btn" href="#/profile">Profile ${score}%</a>
+        </div>
       </div>
     </section>
+    ${crosses(5)}
 
     <div class="grid grid-4 stagger">
-      ${stat('Pending requests', s.inbox.pending_received, 'inbox', s.inbox.pending_received ? 'Waiting for your reply' : 'All caught up', '#/inbox')}
+      ${stat('Pending requests', s.inbox.pending_received, 'inbox', s.inbox.pending_received ? 'Waiting for your reply' : 'All caught up', '#/inbox', 'is-blue')}
       ${stat('My listings', myListings, 'layers', 'Across all modules', '#/gigs')}
-      ${stat('Income this month', money(income), 'trendUp', `${money(income - expense)} net`, '#/money')}
+      ${stat('Income this month', money(income), 'trendUp', `${money(income - expense)} net`, '#/money', 'is-lime')}
       ${stat('Spent this month', money(expense), 'wallet', budget ? `${spentPct}% of ${money(budget)} budget` : 'No budget set', '#/money')}
     </div>
 
@@ -66,13 +71,16 @@ export async function renderDashboard({ el }) {
       </div>
     </div>
 
-    <div class="mt-lg"><h2 style="margin-bottom:12px">Explore</h2>
-      <div class="quick-links stagger">${Object.entries(modules).map(([kind, m]) => `<a class="quick-link" href="#/${m.route}">
-        <span class="stat-icon">${icon(m.icon)}</span><b>${esc(m.title)}</b><span>${s.counts[kind]} listing${s.counts[kind] === 1 ? '' : 's'}</span></a>`).join('')}
-        <a class="quick-link" href="#/commons"><span class="stat-icon">${icon('message')}</span><b>The Commons</b><span>${s.counts.posts} discussions</span></a>
-        <a class="quick-link" href="#/money"><span class="stat-icon">${icon('wallet')}</span><b>Money Matters</b><span>${s.counts.transactions} transactions</span></a>
-      </div>
+    <div class="mt-lg">
+      <div class="row between" style="margin-bottom:16px;align-items:flex-end"><div><span class="eyebrow"><span class="dot"></span>Pick a card</span><h2 style="font-size:clamp(28px,3.4vw,46px);margin-top:8px">Explore the deck</h2></div>
+      <span class="small muted hide-sm">Hover a card to flip it</span></div>
+      <div class="deck">${[
+        ...Object.entries(modules).map(([kind, m]) => ({ kind, route: m.route, title: m.title, icon: m.icon, count: s.counts[kind], unit: 'listings' })),
+        { kind: 'posts', route: 'commons', title: 'The Commons', icon: 'message', count: s.counts.posts, unit: 'discussions' },
+        { kind: 'transactions', route: 'money', title: 'Money Matters', icon: 'wallet', count: s.counts.transactions, unit: 'transactions' }
+      ].map((c, i) => playCard(c, i)).join('')}</div>
     </div>
+    <div class="mt-lg">${marquee(['Earn', 'Learn', 'Build', 'Compete', 'Trade', 'Save'], { dark: true })}</div>
 
     <div class="card mt-lg">
       <div class="card-head"><div><h3>Recent activity</h3><p>The latest from students on Savant.</p></div></div>
@@ -83,8 +91,19 @@ export async function renderDashboard({ el }) {
     </div>`;
 }
 
-function stat(label, value, iconName, sub, href) {
-  return `<a class="card stat item-card" href="${href}" style="color:inherit;text-decoration:none">
+/** One card of the module deck: coloured front, ink back with the live count. */
+function playCard(c, i) {
+  const letter = c.title.replace(/^The /, '')[0];
+  const no = String(i + 1).padStart(2, '0');
+  const head = `<div class="play-head"><b>${esc(letter)}</b><span>${no}</span></div>`;
+  return `<a class="play-card" href="#/${c.route}" data-kind="${c.kind}" aria-label="${esc(c.title)}: ${c.count} ${c.unit}">
+    <div class="play-face play-front">${head}<div class="play-mid">${icon(c.icon)}${esc(c.title)}</div>${head}</div>
+    <div class="play-face play-back">${head}<div class="play-mid"><b>${c.count}</b><span>${c.unit} · open ${icon('arrowRight', 'icon-sm')}</span></div>${head}</div>
+  </a>`;
+}
+
+function stat(label, value, iconName, sub, href, tone = '') {
+  return `<a class="card stat ${tone}" href="${href}" style="text-decoration:none${tone ? '' : ';color:inherit'}">
     <div class="row between"><span class="stat-label">${esc(label)}</span><span class="stat-icon">${icon(iconName)}</span></div>
     <div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></a>`;
 }

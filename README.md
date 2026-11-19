@@ -59,6 +59,20 @@ Eight database-backed modules: Gigs, Bazaar items, Tutors, Opportunities, Compet
 - **Profile Studio:** live preview, completeness ring, copyable professional headline, saved profile versions
 - **Dark mode**, deadline countdown badges, skeleton loaders, smooth transitions, toasts, accessible modals (focus trap, Esc), and a fully responsive layout down to phone width
 
+## Design system
+
+All colours, spacing, radii, shadows and font sizes are tokens at the top of `public/css/styles.css` (light and dark). The look borrows a creative-studio visual language: a cool off-white canvas, ink and electric blue with lime highlights, oversized Inter Tight headlines, uppercase IBM Plex Mono labels and pill buttons.
+
+- **Module colours:** every module has its own accent (Gigs lime, Bazaar orange, Tutors blue, Opportunities purple, Competitions red, Startups teal, Commons yellow, Money green), applied through `data-kind` to sidebar icons, tags, card top edges and primary buttons.
+- **Motion** (`public/js/core/motion.js`):
+  - a counting preloader on the first visit of a session
+  - headlines that rise in word by word
+  - rolling nav labels and buttons with a colour sweep
+  - the cursor-reactive orb canvas on the login stage
+  - marquee bands, a deck of flip cards on the dashboard and a scroll indicator
+
+  Everything switches off under "reduce motion".
+
 ## Email setup
 
 **Important for hosted versions:** many hosting platforms block outgoing SMTP (the protocol Gmail uses), especially on free plans. Gmail then works on `localhost` but not on the live site. If that happens, use Brevo, which sends over normal HTTPS and is never blocked.

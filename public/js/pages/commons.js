@@ -106,7 +106,7 @@ export async function renderCommons({ el, isCurrent }) {
   const view = { q: '', chip: 'All', sort: 'new', mine: false };
 
   el.innerHTML = `
-    <div class="page-head"><div><h1>The Commons</h1><p>Ask questions, swap advice and learn from other students.</p></div>
+    <div class="page-head"><div><span class="eyebrow"><span class="dot"></span>Community · ${plural(items.length, 'discussion')}</span><h1 style="margin-top:12px">The Commons</h1><p>Ask questions, swap advice and learn from other students.</p></div>
       <div class="actions"><button class="btn btn-primary" data-new>${icon('plus', 'icon-sm')}Start a discussion</button></div></div>
     <div class="toolbar">
       <div class="search-box">${icon('search')}<input class="input" id="c-q" type="search" placeholder="Search discussions…" aria-label="Search"></div>
