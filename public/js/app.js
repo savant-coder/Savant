@@ -354,12 +354,7 @@ export function updateUser(user) {
 async function boot() {
   // OAuth callback parameters are consumed immediately to keep codes/emails out of the address bar.
   const oauthParams = new URLSearchParams(location.search);
-  const googleVerify = oauthParams.get('googleVerify') === '1' ? {
-    email: oauthParams.get('email') || '',
-    expiresInSeconds: Number(oauthParams.get('seconds')) || 600,
-    resendInSeconds: Number(oauthParams.get('resend')) || 60,
-    devCode: oauthParams.get('devCode') || ''
-  } : null;
+  const googleVerify = oauthParams.get('googleVerify') === '1';
   const googleResult = oauthParams.get('google');
   const googleError = oauthParams.get('authError');
   const googleMessages = {
@@ -398,8 +393,15 @@ async function boot() {
       enterApp(user);
       if (googleResult === 'linked') toast('Google account linked successfully.');
       if (googleError) toast(googleMessages[googleError] || 'Google sign-in failed. Please try again.', 'error');
-    } else if (googleVerify) renderAuth('verify', { ...googleVerify, googleVerification: true });
-    else renderAuth('login');
+    } else if (googleVerify) {
+      try {
+        const pending = await get('/api/auth/google/verification');
+        renderAuth('verify', { ...pending, googleVerification: true });
+      } catch (error) {
+        renderAuth('login');
+        toast(error.message || 'Google email verification is no longer available. Please try again.', 'error');
+      }
+    } else renderAuth('login');
     await new Promise(r => setTimeout(r, 30));
     loader.track(heroReady());
     await loader.finish();
