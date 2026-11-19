@@ -167,6 +167,9 @@ async function securityTab(root, reload) {
       <div class="card"><div class="card-head"><div><h3>Who can message you</h3><p>Friends, people you are working with, and buyers asking about your listings can always reach you.</p></div></div>
         <label class="switch"><input type="checkbox" id="allow-dms" ${state.user.allowDms !== false ? 'checked' : ''}><span class="switch-ui" aria-hidden="true"></span><span>Let anyone message me by my username</span></label>
         <p class="tiny muted mt">Turn this off and only friends can start a new chat with you.</p></div>
+      <div class="card" id="upi-card"><div class="card-head"><div><h3>Payment details</h3><p>Your UPI ID and QR code for getting paid on Savant.</p></div><a class="btn btn-sm" href="#/payments">${icon('wallet', 'icon-sm')}Manage</a></div>
+        <p class="small" data-upi-status>Checking…</p>
+        <p class="tiny muted mt">${icon('lock', 'icon-sm')} Private. Never shown on your public profile. Only you, and the person paying you on an accepted Savant request, can see them.</p></div>
       <div class="card pad-lg"><div class="card-head"><div><h3>Change password</h3><p>Other devices are signed out after a change.</p></div></div>
         <form id="password-form"><div class="form-error" role="alert"></div>${renderFields(V.forms.changePassword)}
         <button class="btn btn-primary" type="submit">Update password</button></form></div>
@@ -177,6 +180,12 @@ async function securityTab(root, reload) {
         <td>${e.success ? `<span class="badge success">${icon('check', 'icon-sm')}Success</span>` : `<span class="badge danger">${icon('x', 'icon-sm')}Failed</span>`}</td></tr>`).join('')}</tbody></table></div>`
         : `<div style="padding:0 20px 20px">${emptyState({ iconName: 'shield', title: 'No activity yet' })}</div>`}
     </div></div>`;
+  get('/api/account/payment-details').then(({ details }) => {
+    const line = root.querySelector('[data-upi-status]');
+    if (!line) return;
+    const parts = [details.upi_id ? 'UPI ID added' : 'No UPI ID yet', details.has_qr ? 'QR code added' : 'no QR code'];
+    line.textContent = parts.join(' · ');
+  }).catch(() => { const line = root.querySelector('[data-upi-status]'); if (line) line.textContent = 'Could not load. Open Payments & Support to manage them.'; });
   root.querySelector('#allow-dms').addEventListener('change', async e => {
     try { const { user } = await put('/api/profile/privacy', { allowDms: e.target.checked }); updateUser(user); toast(user.allowDms ? 'Anyone can message you now.' : 'Only friends can start new chats with you.'); }
     catch (error) { e.target.checked = !e.target.checked; toast(error.message, 'error'); }

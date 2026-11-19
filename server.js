@@ -10,6 +10,7 @@
  *   src/routes/account.js  profile, password, security log, account deletion
  *   src/routes/resources.js generic CRUD for every module
  *   src/routes/features.js votes, comments, bookmarks, inbox, search, dashboard, admin
+ *   src/routes/assistant.js Savant AI (src/services/ai/*: Gemini provider + tool registry)
  */
 const path = require('node:path');
 const express = require('express');
@@ -65,6 +66,7 @@ app.use('/api', require('./src/routes/media').router);
 app.use('/api', require('./src/routes/social').router);
 app.use('/api', require('./src/routes/account'));
 app.use('/api', require('./src/routes/payments-complaints'));
+app.use('/api', require('./src/routes/assistant'));
 app.use('/api', require('./src/routes/features'));
 app.use('/api', require('./src/routes/resources').router);
 app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found.' }));
@@ -74,6 +76,8 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found
 app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three'), { maxAge: config.isProduction ? '7d' : 0 }));
 app.use('/shared', express.static(path.join(__dirname, 'shared'), { maxAge: config.isProduction ? '1h' : 0 }));
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: config.isProduction ? '1h' : 0 }));
+// Friendly address for the Savant AI page; the single-page app routes by hash.
+app.get(['/assistant', '/assistant/'], (req, res) => res.redirect(302, '/#/assistant'));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 app.use(errorHandler);
@@ -91,6 +95,10 @@ async function start() {
   app.listen(config.port, () => {
     console.log(`Savant running at http://localhost:${config.port}`);
     console.log(`Email delivery mode: ${mailer.mailMode()}`);
+    const aiStatus = require('./src/services/ai/provider').status();
+    console.log(aiStatus.available
+      ? `Savant AI: enabled (provider ${aiStatus.provider}, model ${aiStatus.model}).`
+      : `Savant AI: disabled, missing or invalid ${aiStatus.missing.join(', ')}. The rest of the site works normally.`);
     if (config.mail.smtpHost) {
       mailer.verifySmtp()
         .then(() => console.log('SMTP connection verified.'))

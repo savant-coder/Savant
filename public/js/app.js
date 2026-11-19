@@ -27,6 +27,8 @@ import { renderAdmin } from './pages/admin.js';
 import { renderPayments } from './pages/payments.js';
 import { renderMessages } from './pages/messages.js';
 import { renderUser } from './pages/user.js';
+import { renderAssistant } from './pages/assistant.js';
+import { mountAssistantWidget, syncAssistantWidget, unmountAssistantWidget } from './assistant/widget.js';
 
 /* --------------------------------- Routes --------------------------------- */
 /** Routes that are not listing modules but still carry a module colour. */
@@ -35,6 +37,7 @@ const NAV_KIND = { commons: 'posts', money: 'transactions' };
 const NAV = [
   { section: 'Workspace' },
   { route: 'dashboard', label: 'Dashboard', icon: 'home' },
+  { route: 'assistant', label: 'Savant AI', icon: 'sparkles' },
   { route: 'inbox', label: 'Inbox', icon: 'inbox', badge: 'inbox' },
   { route: 'messages', label: 'Messages', icon: 'message', badge: 'messages' },
   { route: 'saved', label: 'Saved', icon: 'bookmark' },
@@ -58,7 +61,8 @@ const PAGES = {
   payments: renderPayments,
   admin: renderAdmin,
   messages: renderMessages,
-  u: renderUser
+  u: renderUser,
+  assistant: renderAssistant
 };
 
 const routeParts = () => location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
@@ -158,6 +162,7 @@ async function renderRoute() {
   renderNav();
   closeMenu();
   refreshBadges();
+  syncAssistantWidget(route);
   setBackground(route === 'dashboard' ? 'dashboard' : 'page');
   const token = ++renderToken;
   content.innerHTML = skeletonPage();
@@ -285,6 +290,7 @@ async function logout() {
   try { await post('/api/auth/logout'); } catch { /* session may already be gone */ }
   state.user = null;
   clearInterval(badgeTimer);
+  unmountAssistantWidget();
   if (pageCleanup) { pageCleanup(); pageCleanup = null; }
   history.replaceState(null, '', location.pathname);
   await pageTransition(() => renderAuth('login'));
@@ -361,6 +367,7 @@ function enterApp(user, previousLoginAt, isNew) {
   stopAuthScene();
   if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/dashboard');
   renderShell();
+  mountAssistantWidget();
   renderRoute();
   startBadgePolling();
   if (isNew) sessionStorage.setItem('os-new-user', '1');
@@ -391,11 +398,14 @@ async function boot() {
     google_link: 'Google could not be linked. Sign in again and retry from Profile & Security.'
   };
   if (oauthParams.size) history.replaceState(null, '', location.pathname + location.hash);
+  // /assistant is a friendly address for the Savant AI page (the app routes by hash).
+  if (location.pathname.replace(/\/+$/, '') === '/assistant') history.replaceState(null, '', `/${location.hash && location.hash.startsWith('#/assistant') ? location.hash : '#/assistant'}`);
   // After logging in, sweep a curtain from the login stage into the dashboard.
   initAuth((user, previousLoginAt, isNew) => pageTransition(() => enterApp(user, previousLoginAt, isNew)));
   setUnauthorizedHandler(() => {
     if (!state.user) return;
     state.user = null;
+    unmountAssistantWidget();
     renderAuth('login');
     toast('Your session has ended. Please log in again.', 'error');
   });

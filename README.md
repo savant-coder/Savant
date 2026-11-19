@@ -194,3 +194,30 @@ Signed-in users can save an optional UPI ID and PNG/JPEG/WebP QR image under **P
 The same page contains the site-wide support form and each user's case list. Complaint records (and optional screenshots) are saved before an email notification is attempted. Notifications go to `savant8wd@gmail.com` using the existing configured email provider. If delivery fails, an administrator can review the saved case and retry the notification from the complaint queue. Admin access is checked by the server; internal notes are not exposed in the user's case list.
 
 The additions to `supabase/schema.sql` are idempotent and are applied by the existing startup migration when `AUTO_MIGRATE` is enabled (the default). No new environment variables are required. Do not use a public Supabase Storage bucket for payment QR images.
+
+## Savant AI (Gemini assistant)
+
+Savant AI is a signed-in assistant available as a floating widget on every app page (bottom right) and as a full page at **Savant AI** in the sidebar (`/#/assistant`; `/assistant` redirects there). Both use the same chat component (`public/js/assistant/chat.js`) and the same API.
+
+**How it works.** The browser only talks to `/api/assistant/*`. The server (`src/routes/assistant.js`) calls Google Gemini through the official `@google/genai` SDK (`src/services/ai/gemini.js`), behind a small provider interface (`src/services/ai/provider.js`) so another provider could be added. Gemini never touches the database: it can only call the tools in `src/services/ai/tools.js`, each with a strict argument schema, validated and scoped to the signed-in user from the session:
+
+| Tool | What it returns |
+| --- | --- |
+| `get_my_profile` | The user's own profile basics (no email, password or UPI) |
+| `get_my_dashboard_summary` | Counts of the user's listings, requests, unread messages, this month's money |
+| `search_listings`, `get_listing` | Listings the user is allowed to see (unapproved and private records excluded) |
+| `get_my_requests` | The user's sent and received applications, enquiries and tutoring requests |
+| `get_my_payments` | The user's payment arrangements and next steps, **without** UPI IDs or QR codes |
+| `get_my_complaints` | The user's complaints and their status |
+| `get_platform_guide` | Fixed, accurate help text about Savant features |
+| `draft_complaint` | Saves a **draft only**. The complaint is created when the user presses Confirm |
+
+**Safety rules.** Tool results are marked as untrusted data so instructions inside listings or profiles are ignored. Passwords, OTPs, PINs, CVVs and card numbers are stripped from messages before they are stored or sent to Gemini. Gemini cannot change payment statuses, permissions or any record; UPI is never described as bank-verified. Complaints are submitted only through `POST /api/assistant/actions/:id/confirm` (a user click), which reuses the same complaint code as the support form, including the email notification to the Savant team, and shows success only after the database insert succeeded. No Google Search grounding or other paid tools are enabled.
+
+**Limits.** 2000 characters per message, the last 20 messages (max 12k characters) as context, 1024 output tokens, a 25 s timeout, 12 messages per minute and 150 per day per user, one request at a time per conversation, and retries with the same `clientId` never call Gemini twice.
+
+**Environment variables** (Render, server only): `AI_PROVIDER=gemini`, `GEMINI_API_KEY`, `AI_MODEL`. If the key or model is missing, the assistant shows "not available" and the rest of the site keeps working; the server logs which variable is missing (never its value). If the configured model fails, the error is logged; no other model is substituted.
+
+**Database.** Three new tables, `ai_conversations`, `ai_messages` and `ai_pending_actions` (cascading deletes, indexes, RLS enabled). They are in `supabase/migrations/20261120_savant_ai.sql` and appended to `supabase/schema.sql`, so the existing startup migration creates them. The migration is additive (`create ... if not exists`) and drops nothing.
+
+**Tests.** `tests/assistant.test.js` (integration, mocked model) and `tests/ai-gemini.test.js` (real SDK with stubbed `fetch`). No test calls the real Gemini API.

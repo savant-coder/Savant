@@ -332,4 +332,5 @@ router.patch('/admin/:kind/:id', requireAdmin, asyncRoute(async (req, res) => {
   res.json({ ok: true, status });
 }));
 
+router.inboxSql = inboxSql;
 module.exports = router;
