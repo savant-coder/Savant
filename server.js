@@ -20,7 +20,6 @@ const isProduction = process.env.NODE_ENV === 'production';
 const publicDir = path.join(__dirname, 'public');
 const OTP_COOLDOWN_MS = 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
-const otpIpWindows = new Map();
 let emailTransporter;
 function otpSecret() { return process.env.OTP_HASH_SECRET; }
 function hashOtp(email, otp) { return crypto.createHmac('sha256', otpSecret()).update(email.toLowerCase()+':'+otp).digest('hex'); }
@@ -31,11 +30,17 @@ function transporter() {
   return emailTransporter;
 }
 function otpRateLimit(req,res,next) {
-  const now=Date.now(),key=crypto.createHash('sha256').update(String(req.ip||'unknown')).digest('hex');
-  let entry=otpIpWindows.get(key);if(!entry||now-entry.startedAt>=3600000)entry={startedAt:now,count:0};entry.count++;otpIpWindows.set(key,entry);
-  if(entry.count>10)return res.status(429).json({error:'Too many verification requests. Please try again later.'});
-  if(otpIpWindows.size>10000)for(const [k,v] of otpIpWindows)if(now-v.startedAt>3600000)otpIpWindows.delete(k);
-  next();
+  const key=crypto.createHmac('sha256',otpSecret()).update(String(req.ip||'unknown')).digest('hex');
+  pool.query(`insert into public.email_otp_rate_limits(ip_hash,window_started_at,request_count)
+    values($1,now(),1)
+    on conflict(ip_hash) do update set
+      window_started_at=case when public.email_otp_rate_limits.window_started_at<now()-interval '1 hour' then now() else public.email_otp_rate_limits.window_started_at end,
+      request_count=case when public.email_otp_rate_limits.window_started_at<now()-interval '1 hour' then 1 else public.email_otp_rate_limits.request_count+1 end
+    returning request_count`,[key]).then(({rows})=>{
+      if(rows[0].request_count>10)return res.status(429).json({error:'Too many verification requests. Please try again later.'});
+      if(crypto.randomInt(100)===0)pool.query("delete from public.email_otp_rate_limits where window_started_at<now()-interval '24 hours'").catch(()=>{});
+      next();
+    }).catch(next);
 }
 async function sendVerificationEmail(email,otp) {
   const transport=transporter();if(!transport)throw new Error('Email service is not configured.');
