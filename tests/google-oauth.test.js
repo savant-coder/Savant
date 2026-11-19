@@ -120,7 +120,7 @@ if (!process.env.TEST_DATABASE_URL) {
   test('external Google email requires Savant OTP before account creation', async () => {
     const email = `oauth-${runId}-external@example.test`; created.push(email);
     const call = client();
-    setClaims(email, `external-sub-${runId}`);
+    setClaims(email, `external-sub-${runId}`, { email_verified: false });
     const flow = await beginGoogle(call);
     const response = await flow.callback();
     assert.equal(response.status, 302);
