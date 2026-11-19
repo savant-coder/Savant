@@ -27,10 +27,12 @@ if (!process.env.TEST_DATABASE_URL) {
   const originalGetToken = OAuth2Client.prototype.getToken;
   const originalVerifyIdToken = OAuth2Client.prototype.verifyIdToken;
   let claims;
-  OAuth2Client.prototype.getToken = async ({ code }) => ({ tokens: { id_token: code === 'bad-token' ? 'bad-token' : 'mock-id-token' } });
+  const nonceByCode = new Map();
+  OAuth2Client.prototype.getToken = async ({ code }) => ({ tokens: { id_token: code === 'bad-token' ? 'bad-token' : `mock:${code}` } });
   OAuth2Client.prototype.verifyIdToken = async ({ idToken }) => {
     if (idToken === 'bad-token') throw new Error('invalid signature');
-    return { getPayload: () => ({ ...claims }) };
+    const code = String(idToken).slice(5);
+    return { getPayload: () => ({ ...claims, ...(nonceByCode.has(code) ? { nonce: nonceByCode.get(code) } : {}) }) };
   };
 
   const { app, pool } = require('../server');
@@ -81,9 +83,12 @@ if (!process.env.TEST_DATABASE_URL) {
     const start = await call('POST', '/api/auth/google/start', { intent, captchaToken: CAPTCHA });
     assert.equal(start.status, 200, JSON.stringify(start.data));
     const u = new URL(start.data.url);
-    activeNonce = u.searchParams.get('nonce');
-    return { callback: (code = 'good-code', state = u.searchParams.get('state')) =>
-      call('GET', `/api/auth/google/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state || '')}`) };
+    const nonce = u.searchParams.get('nonce');
+    activeNonce = nonce;
+    return { callback: (code = 'good-code', state = u.searchParams.get('state')) => {
+      nonceByCode.set(code, nonce);
+      return call('GET', `/api/auth/google/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state || '')}`);
+    } };
   }
   async function signUp(call, email) {
     created.push(email);
@@ -171,6 +176,26 @@ if (!process.env.TEST_DATABASE_URL) {
     const badNonce = await nonceFlow.callback();
     assert.match(badNonce.location, /authError=google_invalid/);
     assert.equal((await pool.query('select 1 from public.users where email=$1', [`oauth-${runId}-invalid@gmail.com`])).rowCount, 0);
+  });
+
+  test('Google OAuth initiation rejects cross-origin requests', async () => {
+    const response = await fetch(base + '/api/auth/google/start', {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://attacker.example' },
+      body: JSON.stringify({ intent: 'login', captchaToken: CAPTCHA })
+    });
+    assert.equal(response.status, 403);
+  });
+
+  test('concurrent Google account creation keeps one row for the identity', async () => {
+    const email = `oauth-${runId}-race@gmail.com`; created.push(email);
+    const first = await beginGoogle(client());
+    const second = await beginGoogle(client());
+    setClaims(email, `race-sub-${runId}`);
+    const [a, b] = await Promise.all([first.callback('race-first'), second.callback('race-second')]);
+    assert.equal(a.status, 302);
+    assert.equal(b.status, 302);
+    const count = await pool.query('select count(*)::int as n from public.users where email=$1 and google_sub=$2', [email, `race-sub-${runId}`]);
+    assert.equal(count.rows[0].n, 1);
   });
 
   test('unique Google identity cannot be linked to a second Savant account; password login remains available', async () => {
