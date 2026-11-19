@@ -57,6 +57,7 @@ app.get('/api/public/stats', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 app.use('/api/auth', require('./src/routes/auth'));
+app.use('/api/auth/google', require('./src/routes/google'));
 
 // Everything below requires a signed-in user.
 app.use('/api', requireAuth);

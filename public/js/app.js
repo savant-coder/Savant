@@ -364,6 +364,18 @@ export function updateUser(user) {
 }
 
 async function boot() {
+  // OAuth callback parameters are consumed immediately to keep codes/emails out of the address bar.
+  const oauthParams = new URLSearchParams(location.search);
+  const googleVerify = oauthParams.get('googleVerify') === '1';
+  const googleResult = oauthParams.get('google');
+  const googleError = oauthParams.get('authError');
+  const googleMessages = {
+    google_state: 'Google sign-in expired or could not be verified. Please try again.',
+    google_invalid: 'Google could not verify this sign-in. Please try again.',
+    google_existing: 'If you already have a Savant account with this email, sign in first and link Google in Profile & Security.',
+    google_link: 'Google could not be linked. Sign in again and retry from Profile & Security.'
+  };
+  if (oauthParams.size) history.replaceState(null, '', location.pathname + location.hash);
   // After logging in, sweep a curtain from the login stage into the dashboard.
   initAuth((user, previousLoginAt, isNew) => pageTransition(() => enterApp(user, previousLoginAt, isNew)));
   setUnauthorizedHandler(() => {
@@ -390,10 +402,23 @@ async function boot() {
     const user = await session;
     clearTimeout(waking);
     // Render the screen under the loader, wait for its 3D scene's first frame, then lift the curtain.
-    if (user) enterApp(user); else renderAuth('login');
+    if (user) {
+      enterApp(user);
+      if (googleResult === 'linked') toast('Google account linked successfully.');
+      if (googleError) toast(googleMessages[googleError] || 'Google sign-in failed. Please try again.', 'error');
+    } else if (googleVerify) {
+      try {
+        const pending = await get('/api/auth/google/verification');
+        renderAuth('verify', { ...pending, googleVerification: true });
+      } catch (error) {
+        renderAuth('login');
+        toast(error.message || 'Google email verification is no longer available. Please try again.', 'error');
+      }
+    } else renderAuth('login');
     await new Promise(r => setTimeout(r, 30));
     loader.track(heroReady());
     await loader.finish();
+    if (!user && googleError) toast(googleMessages[googleError] || 'Google sign-in failed. Please try again.', 'error');
   } catch (error) {
     clearTimeout(waking);
     await loader.finish();
