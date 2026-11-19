@@ -1275,3 +1275,7 @@ html[data-bg="page"] #bg3d { opacity: .55; }
 .cover-ribbons .rb2 { stroke: var(--lime); stroke-width: 10; animation-duration: 12s; }
 .cover-ribbons .rb3 { stroke: #0b0b12; stroke-width: 14; opacity: .85; animation-duration: 15s; }
 @keyframes rb-flow { to { transform: translate3d(-60px, 6px, 0); } }
+/* "or" divider between password login and Google sign-in */
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 14px 0; color: var(--muted); font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .1em; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+[data-google-auth] { height: 48px; }
