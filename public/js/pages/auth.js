@@ -77,6 +77,22 @@ export function renderAuth(view = 'login', data = {}) {
   window.scrollTo(0, 0);
 }
 
+function bindGoogleAuth(button, captcha, intent) {
+  if (!button) return;
+  button.addEventListener('click', async () => {
+    const captchaToken = captcha.token();
+    if (!captchaToken) { toast(captcha.ready ? 'Please tick “I’m not a robot” first.' : 'The security check is still loading. Please wait a moment.', 'error'); return; }
+    const restore = busy(button, 'Connecting…');
+    try {
+      const { url } = await post('/api/auth/google/start', { intent, captchaToken });
+      if (!url || !url.startsWith('https://accounts.google.com/')) throw new Error('Google returned an invalid sign-in address.');
+      window.location.assign(url);
+    } catch (error) {
+      restore(); captcha.reset(); toast(error.message, 'error');
+    }
+  });
+}
+
 /* ---------------------------------- Login ---------------------------------- */
 function login({ email = '' } = {}) {
   $('#app').innerHTML = shell(`
@@ -90,6 +106,7 @@ function login({ email = '' } = {}) {
       </div>
       <div class="captcha-box" id="captcha"></div>
       <button class="btn btn-primary btn-block" type="submit">Log in</button>
+      <div class="auth-divider"><span>or</span></div><button class="btn btn-block" type="button" data-google-auth="login">Continue with Google</button>
     </form>
     <p class="auth-switch">New to Savant? <button data-go="register">Create an account</button></p>`);
   const form = $('#login-form');
@@ -109,6 +126,7 @@ function login({ email = '' } = {}) {
       }
     }
   });
+  bindGoogleAuth($('[data-google-auth]', form.parentElement), captcha, 'login');
   bindSwitches();
 }
 
@@ -127,6 +145,7 @@ function register(prefill = {}) {
       <label class="checkbox" style="margin:-2px 0 14px"><input type="checkbox" name="terms"> I agree to use Savant respectfully and honestly.</label>
       <div class="captcha-box" id="captcha"></div>
       <button class="btn btn-primary btn-block" type="submit">Continue ${icon('arrowRight', 'icon-sm')}</button>
+      <div class="auth-divider"><span>or</span></div><button class="btn btn-block" type="button" data-google-auth="register">Continue with Google</button>
     </form>
     <p class="auth-switch">Already have an account? <button data-go="login">Log in</button></p>`);
   const form = $('#register-form');
@@ -147,6 +166,7 @@ function register(prefill = {}) {
       }
     }
   });
+  bindGoogleAuth($('[data-google-auth]', form), captcha, 'register');
   // Live check: warn as soon as the email is already registered.
   form.elements.email.addEventListener('blur', async event => {
     const email = event.target.value.trim();
