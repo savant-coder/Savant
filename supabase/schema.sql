@@ -4,6 +4,7 @@ create table if not exists public.users (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 2 and 120),
   email text not null unique,
+  google_sub text,
   password_hash text not null,
   role text not null default 'student' check (role in ('student','admin')),
   college text not null default '',
@@ -14,6 +15,9 @@ create table if not exists public.users (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.users add column if not exists google_sub text;
+create unique index if not exists users_google_sub_unique on public.users(google_sub) where google_sub is not null;
 
 create table if not exists public.gigs (
   id uuid primary key default gen_random_uuid(), owner_id uuid not null references public.users(id) on delete cascade,
