@@ -24,6 +24,7 @@ import { renderInbox } from './pages/inbox.js';
 import { renderSaved } from './pages/saved.js';
 import { renderProfile } from './pages/profile.js';
 import { renderAdmin } from './pages/admin.js';
+import { renderPayments } from './pages/payments.js';
 import { renderMessages } from './pages/messages.js';
 import { renderUser } from './pages/user.js';
 
@@ -43,6 +44,7 @@ const NAV = [
   { section: 'Manage' },
   { route: 'money', label: 'Money Matters', icon: 'wallet' },
   { route: 'profile', label: 'Profile & Security', icon: 'user' },
+  { route: 'payments', label: 'Payments & Support', icon: 'wallet' },
   { route: 'admin', label: 'Admin', icon: 'shield', admin: true }
 ];
 
@@ -53,6 +55,7 @@ const PAGES = {
   commons: renderCommons,
   money: renderMoney,
   profile: renderProfile,
+  payments: renderPayments,
   admin: renderAdmin,
   messages: renderMessages,
   u: renderUser

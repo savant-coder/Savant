@@ -64,6 +64,7 @@ app.use('/api', requireAuth);
 app.use('/api', require('./src/routes/media').router);
 app.use('/api', require('./src/routes/social').router);
 app.use('/api', require('./src/routes/account'));
+app.use('/api', require('./src/routes/payments-complaints'));
 app.use('/api', require('./src/routes/features'));
 app.use('/api', require('./src/routes/resources').router);
 app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found.' }));

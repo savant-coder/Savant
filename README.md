@@ -185,3 +185,12 @@ The `.env.example` values are placeholders, not credentials.
 Before deploying the feature, apply `supabase/migrations/20261119_google_oauth.sql` to the Savant PostgreSQL database. It adds a nullable `users.google_sub` and a unique partial index, preserving existing account rows and allowing only one Savant account per Google identity. It does not change passwords, profiles, sessions or existing users. The migration is idempotent. The same change is included in `supabase/schema.sql` for fresh installs and automatic schema migration. Do not run this migration against production until the release is approved.
 
 Google creates new Savant accounts only when the returned email is not already used. Google-verified Gmail and hosted Google Workspace addresses with a matching `hd` claim can complete registration without Savant email OTP. Other domains, and any Google identity whose email is not verified, receive the existing Savant verification code before an account is created. Google access and refresh tokens are not stored.
+
+ 
+## Private UPI payments and support complaints
+
+Signed-in users can save an optional UPI ID and PNG/JPEG/WebP QR image under **Payments & Support**. QR images and UPI IDs are stored privately in PostgreSQL and served through authenticated, no-store endpoints. A recipient's details are disclosed only to the payer in an accepted gig, product enquiry or tutoring request. No Savant payment is processed or bank transfer verified: participants report payment, receipt or a dispute themselves.
+
+The same page contains the site-wide support form and each user's case list. Complaint records (and optional screenshots) are saved before an email notification is attempted. Notifications go to `savant8wd@gmail.com` using the existing configured email provider. If delivery fails, an administrator can review the saved case and retry the notification from the complaint queue. Admin access is checked by the server; internal notes are not exposed in the user's case list.
+
+The additions to `supabase/schema.sql` are idempotent and are applied by the existing startup migration when `AUTO_MIGRATE` is enabled (the default). No new environment variables are required. Do not use a public Supabase Storage bucket for payment QR images.

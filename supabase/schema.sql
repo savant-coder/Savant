@@ -363,3 +363,100 @@ alter table public.friendships enable row level security;
 
 -- The application server connects through DATABASE_URL and enforces ownership checks
 -- before every write. Keep the database role private; never expose DATABASE_URL.
+
+
+-- Private peer-to-peer payment details and complaint workflow.
+-- Idempotent additive migration; all payment QR and complaint attachments remain private bytea.
+create table if not exists public.payment_profiles (
+  user_id uuid primary key references public.users(id) on delete cascade,
+  upi_id text,
+  qr_bytes bytea,
+  qr_mime text check (qr_mime is null or qr_mime in ('image/png','image/jpeg','image/webp')),
+  updated_at timestamptz not null default now(),
+  check (upi_id is null or char_length(upi_id) between 3 and 100),
+  check ((qr_bytes is null) = (qr_mime is null))
+);
+create table if not exists public.payment_arrangements (
+  id uuid primary key default gen_random_uuid(),
+  request_source text not null check(request_source in ('proposals','enquiries','tutoring_requests')),
+  request_id uuid not null,
+  kind text not null check(kind in ('gigs','products','tutors')),
+  payer_id uuid not null references public.users(id) on delete cascade,
+  payee_id uuid not null references public.users(id) on delete cascade,
+  status text not null default 'Awaiting Payment' check(status in ('Awaiting Payment','Payment Reported','Payment Received','Payment Disputed')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check(payer_id <> payee_id),
+  unique(request_source,request_id)
+);
+create index if not exists payment_arrangements_payer_idx on public.payment_arrangements(payer_id,created_at desc);
+create index if not exists payment_arrangements_payee_idx on public.payment_arrangements(payee_id,created_at desc);
+create table if not exists public.payment_status_events (
+  id bigint generated always as identity primary key,
+  arrangement_id uuid not null references public.payment_arrangements(id) on delete cascade,
+  actor_id uuid not null references public.users(id) on delete cascade,
+  from_status text,
+  to_status text not null check(to_status in ('Awaiting Payment','Payment Reported','Payment Received','Payment Disputed')),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.complaints (
+  id uuid primary key default gen_random_uuid(),
+  reference text generated always as ('SV-' || upper(substr(replace(id::text,'-',''),1,10))) stored unique,
+  user_id uuid not null references public.users(id) on delete cascade,
+  category text not null check(category in ('Payment','User behavior','Listing or request','Account','Technical issue','Other')),
+  subject text not null check(char_length(subject) between 4 and 120),
+  description text not null check(char_length(description) between 10 and 5000),
+  payment_arrangement_id uuid references public.payment_arrangements(id) on delete set null,
+  idempotency_key text not null,
+  status text not null default 'Submitted' check(status in ('Submitted','Under Review','Resolved','Rejected')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(user_id,idempotency_key)
+);
+create index if not exists complaints_user_idx on public.complaints(user_id,created_at desc);
+create index if not exists complaints_status_idx on public.complaints(status,created_at desc);
+create table if not exists public.complaint_history (
+  id bigint generated always as identity primary key,
+  complaint_id uuid not null references public.complaints(id) on delete cascade,
+  actor_id uuid references public.users(id) on delete set null,
+  from_status text,
+  to_status text not null,
+  internal_note text,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.complaint_attachments (
+  complaint_id uuid primary key references public.complaints(id) on delete cascade,
+  mime text not null check(mime in ('image/png','image/jpeg','image/webp')),
+  bytes bytea not null check(octet_length(bytes) between 1 and 102400),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.complaint_notifications (
+  complaint_id uuid primary key references public.complaints(id) on delete cascade,
+  attempts integer not null default 0 check(attempts >= 0),
+  sent_at timestamptz,
+  last_error text,
+  updated_at timestamptz not null default now()
+);
+\n-- Backfill active accepted peer-to-peer requests without duplicating existing arrangements.
+insert into public.payment_arrangements(request_source,request_id,kind,payer_id,payee_id)
+select 'proposals',r.id,'gigs',r.user_id,g.owner_id from public.proposals r join public.gigs g on g.id=r.target_id
+where r.status='Accepted' and r.target_kind='gigs' and r.user_id<>g.owner_id
+on conflict(request_source,request_id) do nothing;
+insert into public.payment_arrangements(request_source,request_id,kind,payer_id,payee_id)
+select 'enquiries',r.id,'products',r.user_id,p.owner_id from public.enquiries r join public.products p on p.id=r.target_id
+where r.status='Accepted' and r.target_kind='products' and r.user_id<>p.owner_id
+on conflict(request_source,request_id) do nothing;
+insert into public.payment_arrangements(request_source,request_id,kind,payer_id,payee_id)
+select 'tutoring_requests',r.id,'tutors',r.user_id,t.owner_id from public.tutoring_requests r join public.tutors t on t.id=r.target_id
+where r.status='Accepted' and r.target_kind='tutors' and r.user_id<>t.owner_id
+on conflict(request_source,request_id) do nothing;
+
+alter table public.payment_profiles enable row level security;
+alter table public.payment_arrangements enable row level security;
+alter table public.payment_status_events enable row level security;
+alter table public.complaints enable row level security;
+alter table public.complaint_history enable row level security;
+alter table public.complaint_attachments enable row level security;
+alter table public.complaint_notifications enable row level security;
+
+insert into public.payment_status_events(arrangement_id,actor_id,to_status,created_at) select a.id,a.payee_id,'Awaiting Payment',a.created_at from public.payment_arrangements a where not exists(select 1 from public.payment_status_events e where e.arrangement_id=a.id);

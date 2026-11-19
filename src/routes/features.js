@@ -211,6 +211,14 @@ router.patch('/requests/:source/:id', asyncRoute(async (req, res) => {
   const threadId = await withTransaction(async client => {
     await client.query(`update public.${source} set status=$1,responded_at=now(),decline_reason=$2 where id=$3`, [status, reason, id]);
     if (status !== 'Accepted') return null;
+    // Accepted commercial requests get one participant-bound payment arrangement.
+    if (['gigs','products','tutors'].includes(request.kind)) {
+      const payment = await client.query(
+        'insert into public.payment_arrangements(request_source,request_id,kind,payer_id,payee_id) values($1,$2,$3,$4,$5) on conflict(request_source,request_id) do nothing returning id',
+        [source,id,request.kind,request.user_id,request.owner_id]
+      );
+      if (payment.rowCount) await client.query('insert into public.payment_status_events(arrangement_id,actor_id,to_status) values($1,$2,$3)', [payment.rows[0].id, request.owner_id, 'Awaiting Payment']);
+    }
     // Accepting starts a conversation between the two, pinned to the listing.
     if (request.kind === 'gigs') await client.query("update public.gigs set status='In progress',updated_at=now() where id=$1 and status='Open'", [request.listing_id]);
     return ensureThread(request.owner_id, request.user_id, { kind: request.kind, listingId: request.listing_id, requestId: id }, client);
