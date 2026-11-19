@@ -75,7 +75,7 @@ async function verifiedClaims(client, req, stateData, code) {
   if (!claims || claims.aud !== config.google.clientId ||
       !['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss) ||
       !Number.isFinite(claims.exp) || claims.exp <= now ||
-      !same(claims.nonce, stateData.nonce) || claims.email_verified !== true ||
+      !same(claims.nonce, stateData.nonce) || typeof claims.email_verified !== 'boolean' ||
       typeof claims.sub !== 'string' || typeof claims.email !== 'string') {
     throw new HttpError(401, 'Google could not verify this sign-in. Please try again.');
   }
@@ -147,7 +147,7 @@ router.get('/callback', oauthLimiter, asyncRoute(async (req, res) => {
 
   const profile = { name: String(claims.name || email.split('@')[0]).slice(0, 120), googleSub: claims.sub };
   const passwordHash = await bcrypt.hash(rand(48), 12);
-  const authoritative = authoritativeGoogleEmail(email, claims.hd);
+  const authoritative = claims.email_verified === true && authoritativeGoogleEmail(email, claims.hd);
   if (!authoritative) {
     const verification = await issueGoogleEmailCode(email, { ...profile, passwordHash });
     req.session.googlePendingVerification = verification;
