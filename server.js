@@ -234,7 +234,7 @@ app.post('/api/auth/register',requireSameOrigin,otpRateLimit,asyncRoute(async(re
     if(!user){const existing=await client.query('select id,email,email_verified from public.users where email=$1 for update',[email]);user=existing.rows[0];if(!user||user.email_verified){await client.query('commit');return res.status(202).json({message:'If this address can be registered, a verification email will be sent.'});}}
     issuance=await issueOtpForUser(user.id,email,client);await client.query('commit');
     if(issuance.send)await sendVerificationEmail(email,issuance.otp);
-    res.status(202).json({message:'If this address can be registered, a verification email will be sent.',email:issuance.send||issuance.throttled?email:undefined,resendAfterSeconds:issuance.throttled?60:undefined});
+    res.status(202).json({message:'If this address can be registered, a verification email will be sent.'});
   }catch(error){if(client)await client.query('rollback').catch(()=>{});if(error.code==='23505')return res.status(202).json({message:'If this address can be registered, a verification email will be sent.'});throw error}
   finally{client?.release()}
 }));
@@ -244,11 +244,11 @@ app.post('/api/auth/verify-email',requireSameOrigin,otpRateLimit,asyncRoute(asyn
   let client;try{
     client=await pool.connect();await client.query('begin');
     const {rows}=await client.query('select * from public.users where email=$1 for update',[email]),user=rows[0];
-    if(!user||user.email_verified||!user.email_otp_hash||!user.email_otp_expires_at||new Date(user.email_otp_expires_at)<=new Date()||user.email_otp_attempts>=OTP_MAX_ATTEMPTS){await client.query('commit');return res.status(400).json({error:'This code is invalid or expired. Request a new code and try again.'})}
+    if(!user||user.email_verified||!user.email_otp_hash||!user.email_otp_expires_at||new Date(user.email_otp_expires_at)<=new Date()||user.email_otp_attempts>=OTP_MAX_ATTEMPTS){await client.query('commit');return res.status(400).json({error:'The code is invalid or expired. Please request a new one.'})}
     if(!safeEqual(user.email_otp_hash,hashOtp(email,otp))){
       const attempts=user.email_otp_attempts+1;
       await client.query('update public.users set email_otp_attempts=$1,email_otp_hash=case when $1 >= $2 then null else email_otp_hash end,email_otp_expires_at=case when $1 >= $2 then null else email_otp_expires_at end where id=$3',[attempts,OTP_MAX_ATTEMPTS,user.id]);
-      await client.query('commit');return res.status(400).json({error:attempts>=OTP_MAX_ATTEMPTS?'Too many incorrect attempts. Request a new code.':'The code is incorrect. Please try again.'})
+      await client.query('commit');return res.status(400).json({error:'The code is invalid or expired. Please request a new one.'})
     }
     await client.query('update public.users set email_verified=true,email_otp_hash=null,email_otp_expires_at=null,email_otp_attempts=0,email_otp_last_sent_at=null where id=$1',[user.id]);await client.query('commit');
     await new Promise((resolve,reject)=>req.session.regenerate(error=>error?reject(error):resolve()));req.session.userId=user.id;res.json({user:publicUser(user)});
@@ -262,7 +262,7 @@ app.post('/api/auth/resend-otp',requireSameOrigin,otpRateLimit,asyncRoute(async(
     if(!rows[0]||rows[0].email_verified){await client.query('commit');return res.status(202).json({message:'If this address has a pending verification, a new code will be sent.'})}
     issuance=await issueOtpForUser(rows[0].id,email,client);await client.query('commit');
     if(issuance.send)await sendVerificationEmail(email,issuance.otp);
-    res.status(202).json({message:'If this address has a pending verification, a new code will be sent.',resendAfterSeconds:60});
+    res.status(202).json({message:'If this address has a pending verification, a new code will be sent.'});
   }catch(error){if(client)await client.query('rollback').catch(()=>{});throw error}finally{client?.release()}
 }));
 app.post('/api/auth/login',requireSameOrigin,asyncRoute(async(req,res)=>{
