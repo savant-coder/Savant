@@ -42,7 +42,7 @@ The Profile Studio page includes **Account settings → Delete Account**. Deleti
 
 Use a dedicated, disposable Supabase/PostgreSQL test database. The integration test deliberately requires `TEST_DATABASE_URL` rather than using `DATABASE_URL`, because it deletes test data and creates a temporary foreign-key blocker.
 
-1. Create a separate test database and run `supabase/schema.sql` in its SQL editor.
+1. Create a separate test database and run `supabase/schema.sql` in its SQL editor. If using an existing database, run the email OTP migration first.
 2. Add its database connection string as `TEST_DATABASE_URL` in your local, uncommitted `.env` file. Never use your production database for this test.
 3. Make sure your `.env` also has a `SESSION_SECRET` of at least 32 characters. If your Supabase connection requires SSL, set `DATABASE_SSL=true`.
 4. Run `npm install`, then `npm test`.
