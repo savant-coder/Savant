@@ -11,6 +11,11 @@ create table if not exists public.users (
   city text not null default '',
   bio text not null default '',
   skills text not null default '',
+  email_verified boolean not null default true,
+  email_otp_hash text,
+  email_otp_expires_at timestamptz,
+  email_otp_attempts integer not null default 0 check (email_otp_attempts between 0 and 5),
+  email_otp_last_sent_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
