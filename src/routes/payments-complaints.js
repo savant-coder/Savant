@@ -69,4 +69,6 @@ router.post('/admin/complaints/:id/retry-email',requireAdmin,asyncRoute(async(re
 router.canTransition = canTransition;
 router.canViewPrivatePaymentDetails = canViewPrivatePaymentDetails;
 router.parsePrivateImage = parseImage;
+router.deliverComplaint = deliverComplaint;
+router.complaintCategories = categories;
 module.exports=router;

@@ -65,6 +65,7 @@ app.use('/api', require('./src/routes/media').router);
 app.use('/api', require('./src/routes/social').router);
 app.use('/api', require('./src/routes/account'));
 app.use('/api', require('./src/routes/payments-complaints'));
+app.use('/api', require('./src/routes/redressal'));
 app.use('/api/assistant', require('./src/routes/assistant'));
 app.use('/api', require('./src/routes/features'));
 app.use('/api', require('./src/routes/resources').router);

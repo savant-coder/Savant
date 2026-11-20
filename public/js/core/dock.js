@@ -100,41 +100,75 @@ function placeBlob() {
   const blob = rail.querySelector('.dock-blob');
   const active = rail.querySelector('.dock-item.active');
   if (!active) { blob.style.opacity = '0'; return; }
-  const r = active.getBoundingClientRect(), base = rail.getBoundingClientRect();
+  // Layout position (ignores the magnify transforms, which the blob follows separately).
   blob.style.opacity = '1';
-  blob.style.setProperty('--y', `${r.top - base.top + r.height / 2}px`);
+  blob.style.setProperty('--y', `${active.offsetTop + active.offsetHeight / 2}px`);
   blob.style.setProperty('--blob-mod', getComputedStyle(active).getPropertyValue('--mod') || 'var(--accent)');
 }
 
 /**
- * Dock magnification: each icon grows with how close the pointer is (a smooth
- * cosine falloff over ~2.5 icons), and neighbours make room for it.
+ * Dock magnification without layout changes (so nothing jitters):
+ *  - every item keeps its fixed slot; only the drawn icon scales (GPU transform),
+ *  - neighbours glide apart using offsets computed from the items' resting
+ *    positions, which never move, so the pointer never "chases" a moving target,
+ *  - sizes ease towards their target each frame, for smooth motion.
  */
 function bindMagnify(dock) {
   if (!dock) return;
-  const all = () => [...dock.querySelectorAll('.dock-rail .dock-item')];
-  let raf = 0, y = null;
-  const apply = () => {
-    raf = 0;
-    for (const el of all()) {
-      let mag = 1;
-      if (y !== null) {
-        const r = el.getBoundingClientRect();
-        const d = Math.abs(y - (r.top + r.height / 2));
-        const reach = 120;
-        if (d < reach) mag = 1 + 0.38 * (0.5 + 0.5 * Math.cos(Math.PI * d / reach));
-      }
-      el.style.setProperty('--mag', mag.toFixed(3));
-    }
-    placeBlob();
+  const rail = dock.querySelector('.dock-rail');
+  const items = [...rail.querySelectorAll('.dock-item')];
+  const icons = items.map(el => el.querySelector('.dock-icon'));
+  const blob = rail.querySelector('.dock-blob');
+  const MAX = 0.42, REACH = 110;
+  let rest = [], size = 40, y = null, raf = 0;
+  const mags = items.map(() => 1);
+  const measure = () => {
+    // Read resting centres with all motion removed.
+    items.forEach(el => { el.style.transform = ''; });
+    rest = items.map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+    size = items[0] ? items[0].getBoundingClientRect().height : 40;
   };
+  const frame = () => {
+    raf = 0;
+    let moving = false;
+    for (let i = 0; i < items.length; i += 1) {
+      let target = 1;
+      if (y !== null) {
+        const d = Math.abs(y - rest[i]);
+        if (d < REACH) target = 1 + MAX * (0.5 + 0.5 * Math.cos(Math.PI * d / REACH));
+      }
+      mags[i] += (target - mags[i]) * 0.28;
+      if (Math.abs(target - mags[i]) > 0.002) moving = true; else mags[i] = target;
+    }
+    // Each enlarged icon pushes the ones above it up and the ones below it down by half its extra size.
+    const extra = mags.map(m => (m - 1) * size * 0.5);
+    const total = extra.reduce((a, b) => a + b, 0);
+    let before = 0;
+    let activeOffset = 0, activeMag = 1;
+    for (let i = 0; i < items.length; i += 1) {
+      const offset = before - (total - before - extra[i]);
+      before += extra[i];
+      items[i].style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
+      if (icons[i]) icons[i].style.transform = `translate3d(${((mags[i] - 1) * size * 0.32).toFixed(2)}px, 0, 0) scale(${mags[i].toFixed(3)})`;
+      if (items[i].classList.contains('active')) { activeOffset = offset; activeMag = mags[i]; }
+    }
+    if (blob) {
+      // Follow the active icon instantly (the page-to-page slide keeps its own transition).
+      blob.style.translate = `${((activeMag - 1) * size * 0.32).toFixed(2)}px ${activeOffset.toFixed(2)}px`;
+      blob.style.scale = activeMag.toFixed(3);
+    }
+    if (moving || y !== null) raf = requestAnimationFrame(frame);
+  };
+  const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  dock.addEventListener('pointerenter', e => { if (reducedMotion() || e.pointerType === 'touch') return; measure(); });
   dock.addEventListener('pointermove', e => {
     if (reducedMotion() || e.pointerType === 'touch') return;
+    if (!rest.length) measure();
     y = e.clientY;
-    if (!raf) raf = requestAnimationFrame(apply);
+    kick();
   });
-  dock.addEventListener('pointerleave', () => { y = null; if (!raf) raf = requestAnimationFrame(apply); setTimeout(placeBlob, 260); });
-  addEventListener('resize', () => placeBlob());
+  dock.addEventListener('pointerleave', () => { y = null; kick(); });
+  addEventListener('resize', () => { rest = []; placeBlob(); });
 }
 
 /* ---------------------------------- Atlas ---------------------------------- */

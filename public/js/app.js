@@ -26,6 +26,7 @@ import { renderSaved } from './pages/saved.js';
 import { renderProfile } from './pages/profile.js';
 import { renderAdmin } from './pages/admin.js';
 import { renderPayments } from './pages/payments.js';
+import { renderSupport } from './pages/support.js';
 import { renderMessages } from './pages/messages.js';
 import { renderUser } from './pages/user.js';
 import { renderAssistant } from './pages/assistant.js';
@@ -48,7 +49,8 @@ const NAV = [
   { section: 'Manage' },
   { route: 'money', label: 'Money Matters', icon: 'wallet', kind: 'transactions', desc: 'Private income and expense tracker with a budget.' },
   { route: 'profile', label: 'Profile & Security', icon: 'user', desc: 'Your profile, CVs, privacy, password and login activity.' },
-  { route: 'payments', label: 'Payments & Support', icon: 'flag', desc: 'UPI details, payment status and support requests.' },
+  { route: 'payments', label: 'Payments & Support', icon: 'wallet', desc: 'UPI details, payment status and support requests.' },
+  { route: 'support', label: 'Help & Redressal', short: 'Help', icon: 'flag', desc: 'Report a problem and track it to a resolution.' },
   { route: 'admin', label: 'Admin', icon: 'shield', admin: true, desc: 'Moderation queue, verification and complaints.' }
 ];
 
@@ -61,6 +63,7 @@ const PAGES = {
   money: renderMoney,
   profile: renderProfile,
   payments: renderPayments,
+  support: renderSupport,
   admin: renderAdmin,
   messages: renderMessages,
   u: renderUser

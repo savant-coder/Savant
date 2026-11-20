@@ -234,3 +234,17 @@ Savant AI is a Gemini-powered, read-only assistant for signed-in users. It is av
 - The assistant is intentionally read-only in this mode. It does not query private account data or execute AI tool calls.
 
 Render's existing `AUTO_MIGRATE` setting still controls the application's full schema startup behavior. This Savant AI presentation mode adds no AI migration, but it does not disable or change the application's other existing schema operations. Review the full schema before changing the deployment configuration.
+
+## Help & Redressal (customer grievance redressal)
+
+**Help & Redressal** in the dock (`#/support`) is Savant's grievance process, built on the same complaints tables and email alert as the Payments & Support form (`src/routes/redressal.js`, `public/js/pages/support.js`).
+
+- **File a ticket:** pick a category, give a short title and description, set the urgency, and optionally link a payment or attach a screenshot. You get a reference like `SV-1A2B3C4D5E` straight away. Every field is validated in the browser and again on the server, and double submits are ignored.
+- **Track it:** each ticket shows a timeline of status changes and a reply thread with the Savant team, plus service-level targets: acknowledged within 24 hours, resolved within 7 days.
+- **Not satisfied?** Once a ticket is closed you can escalate it (up to twice), which reopens it for another review, and rate how it was handled.
+- **Staff queue (admins):**
+  - Counts by status, overdue tickets and an average satisfaction score.
+  - Tickets ordered by status and urgency.
+  - Change a ticket's status with a reply to the student (required when closing) and an internal note the student never sees.
+
+Database additions (additive, applied automatically): `complaint_messages`, plus `urgency`, `escalations`, `satisfaction` and `feedback` on `complaints` (`supabase/migrations/20261121_redressal.sql`). Tests: `tests/redressal.test.js`.
