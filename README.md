@@ -196,21 +196,17 @@ The same page contains the site-wide support form and each user's case list. Com
 The additions to `supabase/schema.sql` are idempotent and are applied by the existing startup migration when `AUTO_MIGRATE` is enabled (the default). No new environment variables are required. Do not use a public Supabase Storage bucket for payment QR images.
 
 
+
 ## Savant AI
 
-Savant AI is a Gemini-powered assistant available to signed-in users from the floating **Ask Savant AI** button and the **Savant AI** workspace page. It can answer general Savant questions and use a small server-side tool registry for approved listings and the signed-in user's own applications, requests, profile summary, and payment status. It never receives SQL access or private UPI/QR details. Searches use only real schema fields; opportunities and service listings with a location column can be location-filtered, while tutors and competitions currently have no location column and are returned without a location filter with an explanatory note. Complaint drafts require the user to review and explicitly submit them through Savant's existing complaint endpoint.
+Savant AI is a Gemini-powered, read-only assistant for signed-in users. It is available through the floating **Ask Savant AI** button and the **Savant AI** workspace page. It can discuss Savant navigation, student opportunities, competitions, tutors, study strategies, productivity and student life. In presentation mode it does not have live access to private listings or account records and cannot submit complaints, initiate payments, or change account data. It must be transparent when it cannot verify current or account-specific information.
 
-### Configuration and migration
+### Configuration and presentation mode
 
 - Use Node.js 20 or newer.
-- On Render, `AUTO_MIGRATE` defaults to `true`. On each server start, `src/db.js` runs the **entire** `supabase/schema.sql`; it does not run the migrations directory separately. The AI-specific DDL creates `ai_conversations`, `ai_messages`, and `ai_turns`, creates their indexes, and enables RLS on those three tables. It adds no user columns and rewrites no existing account data. The schema also contains the repository’s earlier idempotent database setup, so startup runs that full script as well. If schema execution fails, `server.js` logs the failure and still starts the web server; check Render logs to confirm migration success. Set `AUTO_MIGRATE=false` to disable startup migration. The same AI SQL is in `supabase/migrations/20261120_savant_ai.sql` for manual/staged review. Back up and test on a disposable/staging database before production.
-- Set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` to a private Google AI Studio API key, and `AI_MODEL` to an available Gemini model name in local `.env` and Render environment settings. Never add the key to browser configuration or commit it.
-undefined
-- Install dependencies with `npm install`, then start with `npm run dev`. The assistant requires a signed-in account and an authenticated server session.
+- Configure `AI_PROVIDER=gemini`, `GEMINI_API_KEY`, and `AI_MODEL` in the server environment (Render service environment or local `.env`). Keep the API key server-side; never put it in browser code or commit it.
+- The assistant requires an authenticated Savant account and uses the existing PostgreSQL-backed Express session store. Conversation messages are stored in that user's current session, not in new AI tables. They are therefore temporary and may be cleared when the session expires or is destroyed.
+- This presentation mode does not require `ai_conversations`, `ai_messages`, or `ai_turns`, and does not add AI schema changes to `supabase/schema.sql`.
+- The assistant is intentionally read-only in this mode. It does not query private account data or execute AI tool calls.
 
-Profile Settings also contains a **Private UPI payment details** card for saving a UPI ID and uploading, previewing, or removing a QR image. The payer can view those details only for an accepted arrangement; they are not sent to Savant AI.
-
-
-### Render startup database effects
-
-A Render deployment that leaves `AUTO_MIGRATE` unset/true will run the full schema when the service starts. In addition to the three AI tables, this script contains an existing payments backfill: it can insert arrangements for previously accepted gig proposals, product enquiries, and tutoring requests that do not already have one, and add the corresponding initial “Awaiting Payment” event. These inserts use unique-conflict/NOT-EXISTS guards and are repeatable. This branch also fixes a literal escaped newline before that existing SQL comment; without the fix the PostgreSQL script can fail to parse before applying the schema. Therefore a first successful startup after deployment may apply any earlier schema statements that were still pending as well as the AI additions. Review the full `supabase/schema.sql` and test the Render startup behavior against staging before enabling it in production.
+Render's existing `AUTO_MIGRATE` setting still controls the application's full schema startup behavior. This Savant AI presentation mode adds no AI migration, but it does not disable or change the application's other existing schema operations. Review the full schema before changing the deployment configuration.
