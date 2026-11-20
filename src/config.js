@@ -57,6 +57,11 @@ module.exports = {
     redirectUri: (process.env.GOOGLE_REDIRECT_URI || '').trim()
   },
   appUrl: (process.env.APP_URL || '').replace(/\/$/, ''),
+  ai: {
+    provider: (process.env.AI_PROVIDER || 'gemini').trim().toLowerCase(),
+    apiKey: (process.env.GEMINI_API_KEY || '').trim(),
+    model: (process.env.AI_MODEL || '').trim()
+  },
   mail: {
     from: process.env.MAIL_FROM || (gmailConfigured ? `Savant <${emailUser}>` : 'Savant <no-reply@savant.local>'),
     gmailConfigured,

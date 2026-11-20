@@ -194,3 +194,17 @@ Signed-in users can save an optional UPI ID and PNG/JPEG/WebP QR image under **P
 The same page contains the site-wide support form and each user's case list. Complaint records (and optional screenshots) are saved before an email notification is attempted. Notifications go to `savant8wd@gmail.com` using the existing configured email provider. If delivery fails, an administrator can review the saved case and retry the notification from the complaint queue. Admin access is checked by the server; internal notes are not exposed in the user's case list.
 
 The additions to `supabase/schema.sql` are idempotent and are applied by the existing startup migration when `AUTO_MIGRATE` is enabled (the default). No new environment variables are required. Do not use a public Supabase Storage bucket for payment QR images.
+
+
+## Savant AI
+
+Savant AI is a Gemini-powered assistant available to signed-in users from the floating **Ask Savant AI** button and the **Savant AI** workspace page. It can answer general Savant questions and use a small server-side tool registry for approved listings and the signed-in user's own applications, requests, profile summary, and payment status. It never receives SQL access or private UPI/QR details. Complaint drafts require the user to review and explicitly submit them through Savant's existing complaint endpoint.
+
+### Configuration and migration
+
+- Use Node.js 20 or newer.
+- Set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` to a private Google AI Studio API key, and `AI_MODEL` to an available Gemini model name in local `.env` and Render environment settings. Never add the key to browser configuration or commit it.
+- Apply the additive migration in `supabase/migrations/20261120_savant_ai.sql` to PostgreSQL. The normal startup migration also applies the idempotent schema in `supabase/schema.sql` when `AUTO_MIGRATE=true`. Back up the database and apply/test the migration in a staging or disposable database before production.
+- Install dependencies with `npm install`, then start with `npm run dev`. The assistant requires a signed-in account and an authenticated server session.
+
+Profile Settings also contains a **Private UPI payment details** card for saving a UPI ID and uploading, previewing, or removing a QR image. The payer can view those details only for an accepted arrangement; they are not sent to Savant AI.
