@@ -49,9 +49,44 @@ router.patch('/payments/:id/status',asyncRoute(async(req,res)=>{if(!UUID.test(St
 async function deliverComplaint(id){
  const claim=await pool.query("update public.complaint_notifications set attempts=attempts+1,last_error='sending',updated_at=now() where complaint_id=$1 and sent_at is null and (last_error is distinct from 'sending' or updated_at < now()-interval '5 minutes') returning complaint_id",[id]);
  if(!claim.rowCount)return false;
- const q=await pool.query('select reference,category from public.complaints where id=$1',[id]);if(!q.rows[0])return false;
+ const q=await pool.query(`
+  select c.id,c.reference,c.category,c.subject,c.description,c.urgency,c.status,c.created_at,
+         c.payment_arrangement_id,u.name as student_name,u.email as student_email,
+         exists(select 1 from public.complaint_attachments a where a.complaint_id=c.id) as has_attachment
+  from public.complaints c
+  join public.users u on u.id=c.user_id
+  where c.id=$1
+ `,[id]);
+ if(!q.rows[0])return false;
+ const c=q.rows[0];
+ const submittedAt=new Date(c.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
+ const details=[
+  'A complaint has been submitted on Savant.',
+  '',
+  'COMPLAINT DETAILS',
+  'Reference: '+c.reference,
+  'Category: '+c.category,
+  'Subject: '+c.subject,
+  'Urgency: '+(c.urgency||'Normal'),
+  'Status: '+c.status,
+  'Submitted: '+submittedAt+' (IST)',
+  '',
+  'STUDENT DETAILS',
+  'Name: '+c.student_name,
+  'Email: '+c.student_email,
+  '',
+  'DESCRIPTION',
+  c.description,
+  '',
+  'RELATED INFORMATION',
+  'Linked payment arrangement: '+(c.payment_arrangement_id||'None'),
+  'Screenshot attached to ticket: '+(c.has_attachment?'Yes — view it in the Savant admin dashboard.':'No'),
+  '',
+  'Please review and respond to this complaint in the Savant admin dashboard.',
+  'This email contains the submitted complaint details. Private payment credentials (such as UPI IDs, QR codes, passwords or OTPs) are never included.'
+ ].join('\\n');
  try{
-  const result=await mailer.sendMail({to:'savant8wd@gmail.com',subject:'Savant complaint '+q.rows[0].reference,text:'A new '+q.rows[0].category+' complaint was submitted ('+q.rows[0].reference+'). Review the case in the secure Savant admin dashboard. No UPI ID or QR image is included.'});
+  const result=await mailer.sendMail({to:'savant8wd@gmail.com',subject:'[Savant Complaint] '+c.reference+' — '+c.subject,text:details});
   if(!result.delivered)throw Object.assign(new Error('Email provider did not deliver the notification.'),{code:'NOT_DELIVERED'});
   await pool.query('update public.complaint_notifications set sent_at=now(),last_error=null,updated_at=now() where complaint_id=$1',[id]);
   return true;
