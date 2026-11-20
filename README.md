@@ -257,3 +257,22 @@ Accepted gigs, Campus Bazaar enquiries and tutoring requests can be paid online 
 | 5:30 | Extra features | Accept a request → chat + payment arrangement with escrow; Savant AI drafts a complaint you confirm; profiles with verification ticks and reviews. |
 | 6:30 | Code quality | Folder structure (`src/routes`, `src/services`, `public/js/core`), shared validation, comments, `npm test`. |
 | 7:00 | Q&A | |
+
+## Demo community (seed data)
+
+`npm run seed` creates the three core demo accounts (aarav, diya, kabir) plus about 40 more students with Indian names (`scripts/seed-community.js`), spread over 20 colleges and cities. The community has realistic activity:
+- gigs, Campus Bazaar items, tutors, startups, approved opportunities and competitions
+- applications in every state (pending, accepted, declined, withdrawn) with chats and payment arrangements
+- completed jobs with two-way reviews and star ratings
+- Commons posts with upvotes and comments
+- friendships, including pending friend requests for `aarav@demo.savant.app`
+
+About a third of the community are verified (blue tick), so you can show both direct UPI and escrow. A fixed random seed means every run produces the same people.
+
+- Every demo account uses the password `Demo@1234`. Emails follow `firstname.lastname@demo.savant.app`, for example `ananya.iyer@demo.savant.app`.
+- It is safe to re-run: it removes and recreates only `@demo.savant.app` accounts (and everything they own). Real accounts are never touched.
+- To seed the hosted site, run it once from a computer with the production `DATABASE_URL` set (the same value as on Render):
+
+```bash
+DATABASE_URL="<Render's DATABASE_URL>" DATABASE_SSL=true SESSION_SECRET="<any 32+ characters>" npm run seed
+```

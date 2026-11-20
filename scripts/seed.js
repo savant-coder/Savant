@@ -9,6 +9,7 @@
  */
 const bcrypt = require('bcryptjs');
 const { pool, migrate } = require('../src/db');
+const { seedCommunity } = require('./seed-community');
 
 const DOMAIN = 'demo.savant.app';
 const day = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
@@ -94,7 +95,11 @@ async function main() {
   for (const [type, category, amount, offset, note] of tx) {
     await pool.query('insert into public.transactions(owner_id,type,category,amount,date,note) values($1,$2,$3,$4,$5,$6)', [ids.aarav, type, category, amount, day(offset), note]);
   }
+  // The wider community: ~40 more students with listings, requests, reviews, posts and friendships.
+  const community = await seedCommunity({ pool, hash, domain: DOMAIN, core: ids, day });
+  console.log(`Community: ${community.people} students, ${community.gigs} gigs, ${community.products} items, ${community.tutors} tutors, ${community.requests} requests (${community.completed} completed, ${community.reviews} reviews).`);
   console.log(`Seeded demo data. Log in as aarav@${DOMAIN} (admin), diya@${DOMAIN} or kabir@${DOMAIN} with password Demo@1234`);
+  console.log(`Every community account also works, e.g. ananya.iyer@${DOMAIN} / Demo@1234`);
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => pool.end());
