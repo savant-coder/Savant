@@ -30,6 +30,7 @@ function translate(error, model) {
   const aborted = error && (error.name === 'AbortError' || /aborted|timed? ?out/i.test(String(error.message)));
   let code = 'unavailable';
   if (aborted) code = 'timeout';
+  else if (status === 503 || /overloaded|high demand/i.test(String(error && error.message))) code = 'overloaded';
   else if (status === 429) code = 'rate_limited';
   else if (status === 401 || status === 403) code = 'auth';
   else if (status === 404) code = 'model';
@@ -45,15 +46,35 @@ function translate(error, model) {
   return out;
 }
 
-function createGeminiProvider({ apiKey, model }) {
+/** Busy or server-side failures that are worth retrying. */
+const RETRYABLE = new Set(['overloaded', 'unavailable']);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function createGeminiProvider({ apiKey, model, fallbackModel = '' }) {
   const ai = new GoogleGenAI({ apiKey, apiVersion: API_VERSION, httpOptions: { apiVersion: API_VERSION, timeout: TIMEOUT_MS, retryOptions: { attempts: 1 } } });
 
-  async function call(contents, system, tools, allowTools) {
+  /** One generateContent call with up to two quick retries when Gemini is busy. */
+  async function call(contents, system, tools, allowTools, useModel = model) {
+    const started = Date.now();
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await callOnce(contents, system, tools, allowTools, useModel);
+      } catch (error) {
+        const wait = [800, 2000][attempt];
+        // Retry only busy/server errors, and only while there is time left in the request budget.
+        if (!RETRYABLE.has(error.code) || wait === undefined || Date.now() - started + wait > TIMEOUT_MS) throw error;
+        console.warn(`[savant-ai] ${useModel} ${error.code}; retrying in ${wait}ms (attempt ${attempt + 2} of 3)`);
+        await sleep(wait);
+      }
+    }
+  }
+
+  async function callOnce(contents, system, tools, allowTools, useModel) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS + 1000);
     try {
       return await ai.models.generateContent({
-        model,
+        model: useModel,
         contents,
         config: {
           systemInstruction: system,
@@ -65,7 +86,7 @@ function createGeminiProvider({ apiKey, model }) {
         }
       });
     } catch (error) {
-      throw translate(error, model);
+      throw translate(error, useModel);
     } finally {
       clearTimeout(timer);
     }
@@ -75,13 +96,24 @@ function createGeminiProvider({ apiKey, model }) {
    * history: [{ role: 'user'|'assistant', content }]
    * tools:   [{ name, description, parameters (JSON schema) }]
    */
-  async function generate({ system, history, tools = [], runTool, maxSteps = 4 }) {
+  async function generate(input) {
+    const toolCalls = [];
+    try {
+      return await runTurn(input, model, toolCalls);
+    } catch (error) {
+      // Only switch before any tool has run, so nothing (such as a draft) is done twice.
+      if (!fallbackModel || fallbackModel === model || !RETRYABLE.has(error.code) || toolCalls.length) throw error;
+      console.warn(`[savant-ai] ${model} is ${error.code}; answering this message with AI_FALLBACK_MODEL=${fallbackModel}`);
+      return runTurn(input, fallbackModel, toolCalls);
+    }
+  }
+
+  async function runTurn({ system, history, tools = [], runTool, maxSteps = 4 }, useModel, toolCalls) {
     const declarations = tools.map(t => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters }));
     const contents = history.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
-    const toolCalls = [];
     for (let step = 0; step <= maxSteps; step++) {
       // On the last step tools are switched off so the model must answer in text.
-      const response = await call(contents, system, declarations, step < maxSteps);
+      const response = await call(contents, system, declarations, step < maxSteps, useModel);
       const candidate = response && response.candidates && response.candidates[0];
       if (!candidate) {
         if (response && response.promptFeedback && response.promptFeedback.blockReason) throw aiError('blocked');
@@ -109,7 +141,7 @@ function createGeminiProvider({ apiKey, model }) {
         console.error(`[savant-ai] Gemini returned no text: finishReason=${candidate.finishReason || 'none'} model=${model}`);
         const out = aiError('bad_response'); out.detail = lastFailure; throw out;
       }
-      return { text, toolCalls, model };
+      return { text, toolCalls, model: useModel };
     }
     throw aiError('bad_response');
   }

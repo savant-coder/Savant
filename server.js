@@ -117,7 +117,7 @@ async function start() {
     console.log(rzp.enabled() ? `Razorpay: enabled (${rzp.isLive() ? 'LIVE' : 'test'} mode)${process.env.RAZORPAY_WEBHOOK_SECRET ? '' : ', RAZORPAY_WEBHOOK_SECRET missing (webhooks rejected)'}.` : 'Razorpay: disabled (set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET). Direct UPI remains available.');
     const aiStatus = require('./src/services/ai/provider').status();
     console.log(aiStatus.available
-      ? `Savant AI: enabled (provider ${aiStatus.provider}, model ${aiStatus.model}).`
+      ? `Savant AI: enabled (provider ${aiStatus.provider}, model ${aiStatus.model}${aiStatus.fallbackModel ? `, fallback ${aiStatus.fallbackModel}` : ', no fallback model'}).`
       : `Savant AI: disabled, missing or invalid ${aiStatus.missing.join(', ')}. The rest of the site works normally.`);
     if (config.mail.smtpHost) {
       mailer.verifySmtp()

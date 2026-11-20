@@ -50,7 +50,7 @@ test('stops calling tools after the step limit', async () => {
 test('maps HTTP failures and malformed replies to friendly errors', async () => {
   const p = createGeminiProvider({ apiKey: 'k', model: 'm' });
   const run = () => p.generate({ system: 's', history: [{ role: 'user', content: 'hi' }], tools: [], runTool: async () => ({}) });
-  for (const [status, code] of [[429, 'rate_limited'], [403, 'auth'], [404, 'model'], [503, 'unavailable']]) {
+  for (const [status, code] of [[429, 'rate_limited'], [403, 'auth'], [404, 'model'], [503, 'overloaded'], [500, 'unavailable']]) {
     globalThis.fetch = async () => reply({ error: { code: status, message: 'x', status: 'ERR' } }, status);
     const err = await quiet(() => run().catch(e => e));
     assert.ok(err instanceof AiError, `status ${status}`);
@@ -62,4 +62,39 @@ test('maps HTTP failures and malformed replies to friendly errors', async () => 
   assert.equal((await quiet(() => run().catch(e => e))).code, 'blocked');
   globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
   assert.equal((await quiet(() => run().catch(e => e))).code, 'unavailable');
+});
+
+const busy = () => reply({ error: { code: 503, message: 'This model is currently experiencing high demand. Spikes in demand are usually temporary.', status: 'UNAVAILABLE' } }, 503);
+const ok = text => reply({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }] });
+
+test('a busy model is retried and the answer still arrives', async () => {
+  let n = 0;
+  globalThis.fetch = async () => (++n < 3 ? busy() : ok('Hello after retries'));
+  const p = createGeminiProvider({ apiKey: 'k', model: 'busy-model' });
+  const out = await quiet(() => p.generate({ system: 's', history: [{ role: 'user', content: 'hi' }], tools: [], runTool: async () => ({}) }));
+  assert.equal(out.text, 'Hello after retries');
+  assert.equal(n, 3, 'two retries, then success');
+});
+
+test('when the main model stays busy, AI_FALLBACK_MODEL answers and the switch is logged', async () => {
+  const urls = [];
+  globalThis.fetch = async url => { urls.push(String(url)); return String(url).includes('/models/busy-model:') ? busy() : ok('Answered by the fallback'); };
+  const logs = []; const warn = console.warn; console.warn = m => logs.push(String(m));
+  try {
+    const p = createGeminiProvider({ apiKey: 'k', model: 'busy-model', fallbackModel: 'spare-model' });
+    const out = await quiet(() => p.generate({ system: 's', history: [{ role: 'user', content: 'hi' }], tools: [], runTool: async () => ({}) }));
+    assert.equal(out.text, 'Answered by the fallback');
+    assert.equal(out.model, 'spare-model');
+  } finally { console.warn = warn; }
+  assert.equal(urls.filter(u => u.includes('busy-model')).length, 3);
+  assert.ok(urls.at(-1).includes('/models/spare-model:'));
+  assert.ok(logs.some(l => l.includes('AI_FALLBACK_MODEL=spare-model')));
+});
+
+test('without a fallback, a model that stays busy gives a clear "busy" error', async () => {
+  globalThis.fetch = async () => busy();
+  const p = createGeminiProvider({ apiKey: 'k', model: 'busy-model' });
+  const err = await quiet(() => p.generate({ system: 's', history: [{ role: 'user', content: 'hi' }], tools: [], runTool: async () => ({}) }).catch(e => e));
+  assert.equal(err.code, 'overloaded');
+  assert.match(err.message, /very busy/);
 });

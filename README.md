@@ -248,7 +248,7 @@ Savant AI is a signed-in assistant available as a floating widget on every app p
 
 **Limits.** 2000 characters per message, the last 20 messages (max 12k characters) as context, 1024 output tokens, a 25 s timeout, 12 messages per minute and 150 per day per user, one request at a time per conversation, and retries with the same `clientId` never call Gemini twice.
 
-**Environment variables** (Render, server only): `AI_PROVIDER=gemini`, `GEMINI_API_KEY`, `AI_MODEL`. If the key or model is missing, the assistant shows "not available" and the rest of the site keeps working; the server logs which variable is missing (never its value). If the configured model fails, the error is logged; no other model is substituted.
+**Environment variables** (Render, server only): `AI_PROVIDER=gemini`, `GEMINI_API_KEY`, `AI_MODEL`. Optional: `AI_FALLBACK_MODEL`, a second model that answers a message when the main model is overloaded (Google returns HTTP 503 "high demand"). Busy responses are first retried twice; the switch to the fallback is logged. If the key or model is missing, the assistant shows "not available" and the rest of the site keeps working; the server logs which variable is missing (never its value). If the configured model fails, the error is logged; no other model is substituted.
 
 **Database.** Three new tables, `ai_conversations`, `ai_messages` and `ai_pending_actions` (cascading deletes, indexes, RLS enabled). They are in `supabase/migrations/20261120_savant_ai.sql` and appended to `supabase/schema.sql`, so the existing startup migration creates them. The migration is additive (`create ... if not exists`) and drops nothing.
 
