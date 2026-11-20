@@ -194,3 +194,19 @@ Signed-in users can save an optional UPI ID and PNG/JPEG/WebP QR image under **P
 The same page contains the site-wide support form and each user's case list. Complaint records (and optional screenshots) are saved before an email notification is attempted. Notifications go to `savant8wd@gmail.com` using the existing configured email provider. If delivery fails, an administrator can review the saved case and retry the notification from the complaint queue. Admin access is checked by the server; internal notes are not exposed in the user's case list.
 
 The additions to `supabase/schema.sql` are idempotent and are applied by the existing startup migration when `AUTO_MIGRATE` is enabled (the default). No new environment variables are required. Do not use a public Supabase Storage bucket for payment QR images.
+
+
+
+## Savant AI
+
+Savant AI is a Gemini-powered, read-only assistant for signed-in users. It is available through the floating **Ask Savant AI** button and the **Savant AI** workspace page. It can discuss Savant navigation, student opportunities, competitions, tutors, study strategies, productivity and student life. In presentation mode it does not have live access to private listings or account records and cannot submit complaints, initiate payments, or change account data. It must be transparent when it cannot verify current or account-specific information.
+
+### Configuration and presentation mode
+
+- Use Node.js 20 or newer.
+- Configure `AI_PROVIDER=gemini`, `GEMINI_API_KEY`, and `AI_MODEL` in the server environment (Render service environment or local `.env`). Keep the API key server-side; never put it in browser code or commit it.
+- The assistant requires an authenticated Savant account and uses the existing PostgreSQL-backed Express session store. Conversation messages are stored in that user's current session, not in new AI tables. They are therefore temporary and may be cleared when the session expires or is destroyed.
+- This presentation mode does not require `ai_conversations`, `ai_messages`, or `ai_turns`, and does not add AI schema changes to `supabase/schema.sql`.
+- The assistant is intentionally read-only in this mode. It does not query private account data or execute AI tool calls.
+
+Render's existing `AUTO_MIGRATE` setting still controls the application's full schema startup behavior. This Savant AI presentation mode adds no AI migration, but it does not disable or change the application's other existing schema operations. Review the full schema before changing the deployment configuration.

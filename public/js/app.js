@@ -27,6 +27,8 @@ import { renderAdmin } from './pages/admin.js';
 import { renderPayments } from './pages/payments.js';
 import { renderMessages } from './pages/messages.js';
 import { renderUser } from './pages/user.js';
+import { renderAssistant } from './pages/assistant.js';
+import { mountAssistantWidget } from './assistant-widget.js';
 
 /* --------------------------------- Routes --------------------------------- */
 /** Routes that are not listing modules but still carry a module colour. */
@@ -38,6 +40,7 @@ const NAV = [
   { route: 'inbox', label: 'Inbox', icon: 'inbox', badge: 'inbox' },
   { route: 'messages', label: 'Messages', icon: 'message', badge: 'messages' },
   { route: 'saved', label: 'Saved', icon: 'bookmark' },
+  { route: 'assistant', label: 'Savant AI', icon: 'message' },
   { section: 'Earn & grow' },
   ...Object.values(modules).map(m => ({ route: m.route, label: m.title, icon: m.icon })),
   { route: 'commons', label: 'The Commons', icon: 'message' },
@@ -52,6 +55,7 @@ const PAGES = {
   dashboard: renderDashboard,
   inbox: renderInbox,
   saved: renderSaved,
+  assistant: renderAssistant,
   commons: renderCommons,
   money: renderMoney,
   profile: renderProfile,
@@ -115,6 +119,7 @@ function renderShell() {
     </div>
   </div>`;
   renderNav();
+  mountAssistantWidget();
 }
 
 function renderNav() {
@@ -359,7 +364,7 @@ function enterApp(user, previousLoginAt, isNew) {
   state.user = user;
   window.__svUserId = user.id;
   stopAuthScene();
-  if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/dashboard');
+  if (!location.hash || location.hash === '#/') history.replaceState(null, '', location.pathname === '/assistant' ? '#/assistant' : '#/dashboard');
   renderShell();
   renderRoute();
   startBadgePolling();

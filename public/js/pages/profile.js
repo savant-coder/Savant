@@ -46,6 +46,8 @@ function preview(u) {
 async function profileTab(root, reload) {
   const u = state.user;
   const { items: versions } = await get('/api/profile-versions');
+  let paymentDetails = { upi_id: '', has_qr: false };
+  try { ({ details: paymentDetails } = await get('/api/account/payment-details')); } catch { /* payment settings remain available after reload if temporarily offline */ }
   root.innerHTML = `<div class="grid grid-2">
     <div class="card pad-lg">
       <div class="card-head"><div><h3>Edit profile</h3><p>Visible on your listings and requests.</p></div></div>
@@ -63,6 +65,14 @@ async function profileTab(root, reload) {
         ${renderFields(V.forms.profile.filter(f => ['skills', 'links', 'bio'].includes(f.name)), u, 'edit')}
         <div class="row"><button class="btn btn-primary" type="submit">Save profile</button><span class="small muted">${icon('mail', 'icon-sm')} ${esc(u.email)}</span></div>
       </form>
+      <section class="card pad mt profile-payment-setup" aria-labelledby="payment-setup-title">
+        <div class="card-head"><div><h3 id="payment-setup-title">Private UPI payment details</h3><p>Set up how you receive payments. These details are shared only with the payer in an accepted arrangement.</p></div><a class="btn btn-sm" href="#/payments">Payments &amp; Support</a></div>
+        <form id="payment-details-form" class="field"><label for="profile-upi-id">Your UPI ID</label><div class="row"><input id="profile-upi-id" name="upiId" value="${esc(paymentDetails.upi_id || '')}" maxlength="100" placeholder="name@bank" autocomplete="off"><button class="btn btn-primary" type="submit">Save UPI ID</button></div><div class="field-error" role="alert"></div></form>
+        <div class="profile-qr-setup"><div><label for="profile-qr-file">QR code image</label><p class="tiny muted">PNG, JPEG or WebP, up to 120 KB.</p><input id="profile-qr-file" type="file" accept="image/png,image/jpeg,image/webp" data-profile-qr></div>
+        <div class="profile-qr-preview">${paymentDetails.has_qr ? '<img data-qr-preview alt="Your saved payment QR code" src="/api/account/payment-details/qr">' : '<span class="small muted" data-qr-empty>No QR code uploaded yet.</span>'}</div>
+        <div class="row"><button class="btn btn-sm btn-primary" type="button" data-save-qr>Upload QR code</button>${paymentDetails.has_qr ? '<button class="btn btn-sm btn-ghost btn-danger" type="button" data-remove-qr>Remove QR</button>' : ''}</div></div>
+        <p class="tiny muted mt">Savant records payment status between participants; it does not verify bank transfers.</p>
+      </section>
     </div>
     <div class="stack" style="gap:16px">
       <div class="card"><div class="card-head"><div><h3>Badges</h3><p>Earned from completed gigs, sales, sessions and reviews.</p></div><a class="btn btn-sm" href="#/u/${u.id}">Public profile</a></div><div id="my-badges"><div class="skeleton" style="height:40px"></div></div></div>
@@ -85,6 +95,31 @@ async function profileTab(root, reload) {
     err.textContent = '';
     try { const { user } = await put('/api/profile/username', { username: userForm.elements.username.value }); updateUser(user); toast(`You are now @${user.username}.`); }
     catch (error) { err.textContent = error.message; }
+  });
+  const paymentForm = $('#payment-details-form', root);
+  paymentForm.addEventListener('submit', async event => {
+    event.preventDefault(); const button = paymentForm.querySelector('button[type=submit]'); button.disabled = true;
+    try { await put('/api/account/payment-details', { upiId: paymentForm.elements.upiId.value.trim() }); toast('UPI ID saved privately.'); }
+    catch (error) { paymentForm.querySelector('.field-error').textContent = error.message || 'Could not save the UPI ID.'; }
+    finally { button.disabled = false; }
+  });
+  const qrInput = root.querySelector('[data-profile-qr]');
+  root.querySelector('[data-save-qr]').addEventListener('click', async event => {
+    const file = qrInput.files[0]; if (!file) return toast('Choose your QR image first.', 'error');
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 120 * 1024) return toast('Choose a PNG, JPEG or WebP image up to 120 KB.', 'error');
+    const button = event.currentTarget; button.disabled = true;
+    try {
+      const imageData = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Could not read that image.')); reader.readAsDataURL(file); });
+      await put('/api/account/payment-details/qr', { imageData });
+      let preview = root.querySelector('[data-qr-preview]'); if (!preview) { preview = document.createElement('img'); preview.dataset.qrPreview = ''; preview.alt = 'Your saved payment QR code'; root.querySelector('.profile-qr-preview').replaceChildren(preview); }
+      preview.src = '/api/account/payment-details/qr?updated=' + Date.now(); toast('QR code uploaded privately.'); reload();
+    } catch (error) { toast(error.message || 'Could not upload the QR code.', 'error'); }
+    finally { button.disabled = false; }
+  });
+  root.querySelector('[data-remove-qr]')?.addEventListener('click', async event => {
+    const button = event.currentTarget; button.disabled = true;
+    try { await del('/api/account/payment-details/qr'); toast('QR code removed.'); reload(); }
+    catch (error) { toast(error.message || 'Could not remove the QR code.', 'error'); button.disabled = false; }
   });
   const form = $('#profile-form', root);
   // Live preview updates while typing.
