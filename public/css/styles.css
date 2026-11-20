@@ -1904,3 +1904,9 @@ button.rd-stat.active { outline: 2px solid var(--accent); }
 
 /* On the full Savant AI page, notifications go to the top so they never cover the composer */
 body:has(.ai-page) .toasts { bottom: auto; top: 84px; }
+
+/* Savant AI: admin diagnostics when the assistant is unavailable */
+.ai-admin-diag { margin-top: 10px; text-align: left; max-width: 46ch; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--border-strong); background: var(--bg); color: var(--text); font-size: 13px; }
+.ai-admin-diag ul { margin: 6px 0; padding-left: 18px; }
+.ai-diag-result.ok { color: var(--success); }
+.ai-diag-result.bad { color: var(--danger); }

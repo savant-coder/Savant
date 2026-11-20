@@ -38,11 +38,15 @@ let override = null;
 let cached = null;
 
 /** Read configuration from the environment on each call (Render can change it between deploys). */
+// Values pasted into a dashboard often carry quotes or spaces: strip them.
+const clean = v => String(v || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
 function settings() {
+  const provider = clean(process.env.AI_PROVIDER || 'gemini').toLowerCase();
   return {
-    provider: (process.env.AI_PROVIDER || 'gemini').trim().toLowerCase(),
-    apiKey: (process.env.GEMINI_API_KEY || '').trim(),
-    model: (process.env.AI_MODEL || '').trim()
+    // "gemini", "google", "google-gemini" and similar all mean the Gemini Developer API.
+    provider: /^(gemini|google)/.test(provider) ? 'gemini' : provider,
+    apiKey: clean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || ''),
+    model: clean(process.env.AI_MODEL || process.env.GEMINI_MODEL || '').replace(/^models\//, '')
   };
 }
 
@@ -51,10 +55,12 @@ function status() {
   if (override) return { available: true, provider: 'test', model: 'mock' };
   const s = settings();
   const missing = [];
-  if (s.provider !== 'gemini') missing.push('AI_PROVIDER');
-  if (!s.apiKey) missing.push('GEMINI_API_KEY');
-  if (!s.model) missing.push('AI_MODEL');
-  return { available: missing.length === 0, provider: s.provider, model: s.model || null, missing };
+  const problems = [];
+  if (s.provider !== 'gemini') { missing.push('AI_PROVIDER'); problems.push(`AI_PROVIDER is "${s.provider}", expected "gemini".`); }
+  if (!s.apiKey) { missing.push('GEMINI_API_KEY'); problems.push('GEMINI_API_KEY is not set.'); }
+  else if (s.apiKey.length < 20) problems.push('GEMINI_API_KEY looks too short to be a real key.');
+  if (!s.model) { missing.push('AI_MODEL'); problems.push('AI_MODEL is not set (use the model name shown in Google AI Studio).'); }
+  return { available: missing.length === 0, provider: s.provider, model: s.model || null, missing, problems };
 }
 
 /** Return the configured provider, or throw AiError('not_configured'). */
@@ -72,4 +78,29 @@ function getProvider() {
 /** Tests inject a fake provider so no real API credits are used. */
 function setProviderForTests(provider) { override = provider; cached = null; }
 
-module.exports = { AiError, aiError, getProvider, status, setProviderForTests, MESSAGES };
+/**
+ * One tiny real request to Gemini, to tell an admin whether the key and model
+ * work. Returns { ok, code, message } and never includes the key.
+ */
+async function testConnection() {
+  const st = status();
+  if (!st.available) return { ok: false, code: 'not_configured', message: st.problems.join(' ') };
+  try {
+    const provider = getProvider();
+    if (!provider.ping) return { ok: true, code: 'ok', message: 'Provider loaded.' };
+    await provider.ping();
+    return { ok: true, code: 'ok', message: `Gemini answered using model ${st.model}.` };
+  } catch (error) {
+    const hints = {
+      auth: 'Gemini rejected the API key. Check GEMINI_API_KEY (no quotes, no spaces) and that the key is enabled for the Gemini API in Google AI Studio.',
+      model: `Gemini does not recognise the model "${st.model}". Check AI_MODEL against the model list in Google AI Studio.`,
+      rate_limited: 'Gemini says the quota or rate limit for this key is used up. Try again later or check the key\'s quota.',
+      timeout: 'Gemini did not answer in time. Try again in a minute.',
+      unavailable: 'Gemini could not be reached or returned a server error. Try again in a minute.',
+      bad_response: 'Gemini answered, but not in the expected format. Check AI_MODEL is a text model.'
+    };
+    return { ok: false, code: error.code || 'unavailable', message: hints[error.code] || hints.unavailable };
+  }
+}
+
+module.exports = { AiError, aiError, getProvider, status, setProviderForTests, testConnection, MESSAGES };
