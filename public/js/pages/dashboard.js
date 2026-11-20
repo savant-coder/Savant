@@ -92,7 +92,7 @@ export async function renderDashboard({ el }) {
       <div style="margin-bottom:16px"><span class="eyebrow"><span class="dot"></span>Sections</span><h2 style="font-size:clamp(28px,3.4vw,46px);margin-top:8px">Where to next</h2></div>
       <div class="deck">${[
         ...Object.entries(modules).map(([kind, m]) => ({ kind, route: m.route, title: m.title, icon: m.icon, desc: m.description, count: s.counts[kind], unit: kind === 'tutors' ? 'tutors' : kind === 'startups' ? 'startups' : 'listings' })),
-        { kind: 'posts', route: 'commons', title: 'The Commons', icon: 'message', desc: 'Questions, advice and the occasional rant from people on your campus.', count: s.counts.posts, unit: 'threads' },
+        { kind: 'posts', route: 'commons', title: 'The Commons', icon: 'message', desc: 'Questions, advice and the occasional rant from students everywhere.', count: s.counts.posts, unit: 'threads' },
         { kind: 'transactions', route: 'money', title: 'Money Matters', icon: 'wallet', desc: 'What came in, what went out, and how this month compares. Only you can see it.', count: s.counts.transactions, unit: 'entries' }
       ].map((c, i) => playCard(c, i)).join('')}</div>
     </div>

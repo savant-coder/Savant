@@ -103,6 +103,13 @@ async function start() {
   } catch (error) {
     console.error('Could not add the student community (nothing was changed):', error.message);
   }
+  // One-off content update for the community (no-op once applied).
+  try {
+    const content = await require('./src/content').ensureContent();
+    if (content) console.log(`Updated community content: ${content.posts} new posts, ${content.comments} comments, ${content.listings} new listings, ${content.rewritten} rewrites.`);
+  } catch (error) {
+    console.error('Could not update community content (nothing was changed):', error.message);
+  }
   app.listen(config.port, () => {
     console.log(`Savant running at http://localhost:${config.port}`);
     console.log(`Email delivery mode: ${mailer.mailMode()}`);

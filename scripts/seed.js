@@ -34,7 +34,7 @@ async function main() {
   const q = (sql, params) => pool.query(sql, params).then(r => r.rows[0]);
 
   const gig = await q(`insert into public.gigs(owner_id,title,category,budget,location,description) values($1,$2,$3,$4,$5,$6) returning id`,
-    [ids.diya, 'Design Instagram posts for a college fest', 'Design', 4000, 'Remote', 'Need 10 Instagram posts and 5 stories for our annual cultural fest. Brand kit provided. Deadline in 2 weeks.']);
+    [ids.diya, 'Design Instagram posts for a music festival', 'Design', 4000, 'Remote', 'Need 10 Instagram posts and 5 stories for a small music festival. Brand kit provided. Deadline in 2 weeks.']);
   await q(`insert into public.gigs(owner_id,title,category,budget,location,description) values($1,$2,$3,$4,$5,$6)`,
     [ids.aarav, 'Build a landing page for a student startup', 'Coding', 8000, 'Remote', 'Responsive landing page with a signup form and analytics. Figma design is ready; looking for clean HTML/CSS/JS.']);
   await q(`insert into public.gigs(owner_id,title,category,budget,location,description) values($1,$2,$3,$4,$5,$6)`,
@@ -45,7 +45,7 @@ async function main() {
   await q(`insert into public.products(owner_id,title,category,price,city,condition,description) values($1,$2,$3,$4,$5,$6,$7)`,
     [ids.aarav, 'Mechanical keyboard (Keychron K2)', 'Electronics', 3800, 'Mumbai', 'Like new', 'Brown switches, RGB, barely used. Comes with original box.']);
   await q(`insert into public.products(owner_id,title,category,price,city,condition,description) values($1,$2,$3,$4,$5,$6,$7)`,
-    [ids.diya, 'Study table with drawer', 'Furniture', 1500, 'Bengaluru', 'Fair', 'Sturdy wooden table, pick-up only near Koramangala.']);
+    [ids.diya, 'Study table with drawer', 'Furniture', 1500, 'Bengaluru', 'Fair', 'Sturdy wooden table with one drawer. Pick-up only.']);
 
   const tutor = await q(`insert into public.tutors(owner_id,name,subject,level,rate,mode,availability,rating) values($1,$2,$3,$4,$5,$6,$7,4.8) returning id`,
     [ids.kabir, 'Kabir Rao', 'Physics (JEE / NEET)', 'Competitive exams', 600, 'Online', 'Weekday evenings, 6 to 9 pm']);
@@ -53,24 +53,24 @@ async function main() {
     [ids.aarav, 'Aarav Mehta', 'Data Structures & Algorithms', 'College', 500, 'Hybrid', 'Weekends']);
 
   await q(`insert into public.opportunities(owner_id,title,organization,type,location,stipend,deadline,description,status) values($1,$2,$3,$4,$5,$6,$7,$8,'Approved')`,
-    [ids.aarav, 'Frontend Developer Intern', 'Zeta Labs', 'Internship', 'Remote', 15000, day(6), 'Work with the product team on React dashboards. 3 months, flexible hours.']);
+    [ids.aarav, 'Frontend Developer Intern', 'Zinnia Labs', 'Internship', 'Remote', 15000, day(6), 'Work with the product team on React dashboards. 3 months, flexible hours.']);
   await q(`insert into public.opportunities(owner_id,title,organization,type,location,stipend,deadline,description,status) values($1,$2,$3,$4,$5,$6,$7,$8,'Approved')`,
-    [ids.diya, 'Social Media Fellowship', 'Teach For Change', 'Fellowship', 'Bengaluru', 8000, day(18), 'Run campaigns for a non-profit education initiative. Great for marketing portfolios.']);
+    [ids.diya, 'Social Media Fellowship', 'Learn Forward', 'Fellowship', 'Remote', 8000, day(18), 'Run campaigns for a non-profit education initiative. Great for marketing portfolios.']);
   await q(`insert into public.opportunities(owner_id,title,organization,type,location,stipend,deadline,description,status) values($1,$2,$3,$4,$5,$6,$7,$8,'Pending')`,
-    [ids.kabir, 'Research Assistant, Quantum Optics Lab', 'BITS Pilani', 'Research', 'Pilani', 10000, day(25), 'Assist with experiments and data analysis in Python. Physics or engineering students preferred.']);
+    [ids.kabir, 'Research Assistant, Quantum Optics Lab', 'Lumen Optics Lab', 'Research', 'Remote', 10000, day(25), 'Assist with experiments and data analysis in Python. Physics or engineering students preferred.']);
 
   await q(`insert into public.competitions(owner_id,title,organizer,category,prize,deadline,mode,description,status) values($1,$2,$3,$4,$5,$6,$7,$8,'Approved')`,
-    [ids.aarav, 'HackCampus 2026', 'Google Developer Student Club', 'Hackathon', 100000, day(3), 'Hybrid', '36-hour hackathon on tools for student life. Teams of 2 to 4.']);
+    [ids.aarav, 'BuildWeek 2026', 'Builders Guild', 'Hackathon', 100000, day(3), 'Online', '36-hour online hackathon on tools that make student life easier. Teams of 2 to 4.']);
   await q(`insert into public.competitions(owner_id,title,organizer,category,prize,deadline,mode,description,status) values($1,$2,$3,$4,$5,$6,$7,$8,'Approved')`,
-    [ids.diya, 'Brand Strategy Case Challenge', 'Marketing Club, Christ University', 'Case study', 25000, day(12), 'Online', 'Pitch a go-to-market plan for a D2C snack brand. Finalists present to industry judges.']);
+    [ids.diya, 'Brand Strategy Case Challenge', 'Brandcraft Society', 'Case study', 25000, day(12), 'Online', 'Pitch a go-to-market plan for a direct-to-consumer snack brand. Finalists present to industry judges over video.']);
 
   await q(`insert into public.startups(owner_id,name,founder,category,stage,description,looking_for,members) values($1,$2,$3,$4,$5,$6,$7,3)`,
     [ids.aarav, 'NoteSwap', 'Aarav Mehta', 'EdTech', 'Prototype', 'A marketplace where students trade lecture notes and earn credits.', 'UI designer, campus ambassadors']);
   await q(`insert into public.startups(owner_id,name,founder,category,stage,description,looking_for) values($1,$2,$3,$4,$5,$6,$7)`,
-    [ids.diya, 'ThriftLoop', 'Diya Sharma', 'Consumer', 'Idea', 'Campus thrift pop-ups and an app to resell pre-loved fashion.', 'Co-founder (tech), photographer']);
+    [ids.diya, 'ThriftLoop', 'Diya Sharma', 'Consumer', 'Idea', 'Thrift pop-ups and an app to resell pre-loved fashion.', 'Co-founder (tech), photographer']);
 
   const p1 = await q(`insert into public.posts(owner_id,title,community,body) values($1,$2,$3,$4) returning id`,
-    [ids.diya, 'How did you land your first internship?', 'Career Launchpad', 'Second-year here. Cold emails? LinkedIn? College placement cell? Would love to hear what actually worked for you.']);
+    [ids.diya, 'How did you land your first internship?', 'Career Launchpad', 'Second-year here. Cold emails? LinkedIn? A careers office? Would love to hear what actually worked for you.']);
   const p2 = await q(`insert into public.posts(owner_id,title,community,body) values($1,$2,$3,$4) returning id`,
     [ids.kabir, 'Budgeting tip: the 50/30/20 rule for students', 'Money Matters', 'Split income into needs (50%), wants (30%) and savings (20%). I track mine in Money Matters and it changed how I spend.']);
   for (const [post, user] of [[p1.id, ids.aarav], [p1.id, ids.kabir], [p2.id, ids.diya]]) {

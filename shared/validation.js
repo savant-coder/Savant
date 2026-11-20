@@ -108,7 +108,7 @@
       table: 'posts', singular: 'post', ownerField: 'owner_id', priceField: null, titleField: 'title',
       fields: [
         { name: 'title', label: 'Post title', type: 'text', required: true, minLength: 5, maxLength: 160 },
-        { name: 'community', label: 'Community', type: 'select', required: true, options: ['Career Launchpad', 'Study Hall', 'Tech Talk', 'Campus Life', 'Money Matters'] },
+        { name: 'community', label: 'Community', type: 'select', required: true, options: ['Career Launchpad', 'Study Hall', 'Tech Talk', 'Student Life', 'Money Matters'] },
         { name: 'body', label: 'What would you like to discuss?', type: 'textarea', required: true, minLength: 10, maxLength: 4000 }
       ]
     },

@@ -45,7 +45,7 @@ const NAV = [
   { route: 'assistant', label: 'Savant AI', short: 'AI', icon: 'sparkles', desc: 'Find listings, check your requests and payments, get help with a problem.' },
   { section: 'Earn & grow' },
   ...Object.entries(modules).map(([kind, m]) => ({ route: m.route, label: m.title, icon: m.icon, kind, desc: m.description })),
-  { route: 'commons', label: 'The Commons', icon: 'message', kind: 'posts', desc: 'Questions, advice and discussion from your campus.' },
+  { route: 'commons', label: 'The Commons', icon: 'message', kind: 'posts', desc: 'Questions, advice and discussion from students everywhere.' },
   { section: 'Manage' },
   { route: 'money', label: 'Money Matters', icon: 'wallet', kind: 'transactions', desc: 'Private income and expense tracker with a budget.' },
   { route: 'profile', label: 'Profile & Security', icon: 'user', desc: 'Your profile, CVs, privacy, password and login activity.' },
@@ -357,7 +357,11 @@ document.addEventListener('pointermove', event => {
   btn.style.translate = `${dx * 10}px ${dy * 8}px`;
 });
 
-window.addEventListener('hashchange', renderRoute);
+window.addEventListener('hashchange', () => {
+  // Navigating (links, Back/Forward) closes any open pop-up so it never lingers over the next page.
+  if (document.querySelector('.modal-backdrop:not(.closing)')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  renderRoute();
+});
 
 /* ---------------------------------- Boot ---------------------------------- */
 function enterApp(user, previousLoginAt, isNew) {
