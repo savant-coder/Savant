@@ -49,7 +49,9 @@ module.exports = {
   databaseSsl: isProduction || process.env.DATABASE_SSL === 'true',
   sessionSecret: process.env.SESSION_SECRET,
   autoMigrate: process.env.AUTO_MIGRATE !== 'false',
-  adminEmails: (process.env.ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean),
+  // The Savant team account is always an administrator; ADMIN_EMAILS can add more.
+  ownerEmail: 'savant8wd@gmail.com',
+  adminEmails: [...new Set(['savant8wd@gmail.com', ...(process.env.ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean)])],
   appName: 'Savant',
   google: {
     clientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),

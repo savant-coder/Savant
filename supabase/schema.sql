@@ -603,3 +603,10 @@ create table if not exists public.app_seed_versions (
   applied_at timestamptz not null default now()
 );
 alter table public.app_seed_versions enable row level security;
+
+-- ---------------------------------------------------------------------------
+-- Admin console (same as supabase/migrations/20261123_admin.sql)
+-- ---------------------------------------------------------------------------
+-- Admin console: account suspension. Additive and idempotent.
+alter table public.users add column if not exists suspended_at timestamptz;
+alter table public.users add column if not exists suspended_reason text not null default '';

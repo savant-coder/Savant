@@ -70,6 +70,7 @@ app.use('/api', require('./src/routes/account'));
 app.use('/api', require('./src/routes/gateway'));
 app.use('/api', require('./src/routes/payments-complaints'));
 app.use('/api', require('./src/routes/redressal'));
+app.use('/api', require('./src/routes/admin'));
 app.use('/api', require('./src/routes/assistant'));
 app.use('/api', require('./src/routes/features'));
 app.use('/api', require('./src/routes/resources').router);
@@ -96,6 +97,11 @@ async function start() {
       console.error('Automatic migration failed (run supabase/schema.sql manually):', error.message);
     }
   }
+  // Administrator emails always carry the admin role (covers accounts created before they were listed).
+  try {
+    const { rowCount } = await pool.query("update public.users set role='admin' where lower(email)=any($1) and role<>'admin'", [config.adminEmails]);
+    if (rowCount) console.log(`Granted admin role to ${rowCount} configured administrator account(s).`);
+  } catch (error) { console.error('Could not sync administrator accounts:', error.message); }
   // Add the student community once (no-op if it is already there; SEED_COMMUNITY=false turns it off).
   try {
     const added = await require('./src/community').ensureCommunity();
