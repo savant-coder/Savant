@@ -1699,3 +1699,7 @@ body:has(#ai-widget-root) .toasts { bottom: 86px; }
   #ai-widget-root { bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important; }
   .shell.has-dock ~ .toasts, body:has(.tabbar) .toasts { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* Narrow screens: grid and stack children may shrink, and the photo editor wraps */
+.content .grid > *, .content .stack > *, .content .grid-2 > * { min-width: 0; }
+.avatar-edit, .avatar-edit .row { flex-wrap: wrap; }
