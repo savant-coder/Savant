@@ -286,3 +286,17 @@ Accepted gigs, Campus Bazaar enquiries and tutoring requests can be paid online 
   - Change a ticket's status with a reply to the student (required when closing) and an internal note the student never sees.
 
 Database additions (additive, applied automatically): `complaint_messages`, plus `urgency`, `escalations`, `satisfaction` and `feedback` on `complaints` (`supabase/migrations/20261121_redressal.sql`). Tests: `tests/redressal.test.js`.
+
+## Administrators
+
+`savant8wd@gmail.com` (the Savant team account) is always an administrator. More can be added with `ADMIN_EMAILS` on the server or from the console. To create the team account, sign up on the site with that email (the verification code goes to that inbox) or use Continue with Google with that Google account. If the account already exists, it becomes an admin on its next request.
+
+The **Admin console** (`#/admin`, admins only):
+- **Overview:** what needs attention (submissions, open and overdue tickets, escrow, payouts, failed logins) and platform totals.
+- **Moderation:** approve or reject opportunities and competitions.
+- **Users:** search accounts, give or remove the blue tick, grant or remove admin rights, suspend (with a reason; signs them out everywhere and blocks login) or restore. The team account cannot be demoted, and nobody can change their own role or suspend themselves.
+- **Tickets:** settle Help & Redressal tickets in the staff queue.
+- **Payments:** release or refund escrow, record payouts and set payout accounts.
+- **System:** send a test email and check Savant AI.
+
+Admins can also edit or delete any listing or discussion and delete any comment from the normal pages.

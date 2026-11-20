@@ -147,7 +147,7 @@ async function requireCaptcha(req, res, next) {
 }
 
 /* ------------------------------ Authentication ------------------------------ */
-const USER_COLUMNS = 'id,name,email,role,college,course,city,bio,skills,monthly_budget,email_verified_at,created_at,last_login_at,avatar_id,headline,links,resume_id,verified_at,username,allow_dms';
+const USER_COLUMNS = 'id,name,email,role,college,course,city,bio,skills,monthly_budget,email_verified_at,created_at,last_login_at,avatar_id,headline,links,resume_id,verified_at,username,allow_dms,suspended_at';
 
 /** College-looking email domains count as verified students (e.g. .edu, .ac.in, .edu.in). */
 const COLLEGE_DOMAIN = /@([\w-]+\.)*(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/i;
@@ -177,6 +177,16 @@ async function requireAuth(req, res, next) {
   try {
     const user = req.session && req.session.userId ? await loadUser(req.session.userId) : null;
     if (!user) return res.status(401).json({ error: 'Please log in to continue.' });
+    // A suspended account is signed out on its next request.
+    if (user.suspended_at) {
+      req.session.destroy(() => {});
+      return res.status(401).json({ error: 'This account has been suspended. Contact savant8wd@gmail.com if you think this is a mistake.' });
+    }
+    // Administrator emails (the Savant team account and ADMIN_EMAILS) always carry the admin role.
+    if (user.role !== 'admin' && config.adminEmails.includes(String(user.email).toLowerCase())) {
+      await pool.query("update public.users set role='admin' where id=$1", [user.id]);
+      user.role = 'admin';
+    }
     req.user = user;
     next();
   } catch (error) {

@@ -1930,3 +1930,26 @@ body:has(.ai-page) .toasts { bottom: auto; top: 84px; }
   .dock-logo { width: calc(var(--size) + 4px); height: calc(var(--size) + 4px); }
   .dock-logo-mark { font-size: 12px; }
 }
+
+/* 17. Admin console */
+.adm-tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 650; }
+.adm-count:not(:empty) { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #0b0b12; font: 700 10.5px/18px var(--font-mono); display: inline-block; text-align: center; }
+.adm-h { margin: 18px 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-family: var(--font-mono); font-weight: 600; }
+.adm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.adm-tile { text-align: left; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 6px; transition: transform .2s var(--ease), border-color .2s; }
+.adm-tile:disabled { cursor: default; }
+.adm-tile:not(:disabled):hover { transform: translateY(-2px); border-color: var(--accent); }
+.adm-tile .sub { display: inline-flex; gap: 4px; align-items: center; color: var(--accent-text); font-size: 12.5px; }
+.adm-tile.attn { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--warning) 55%, transparent), var(--card-shadow, none); }
+.adm-tile.alarm { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--danger) 60%, transparent), var(--card-shadow, none); }
+.adm-tile.alarm .value { color: var(--danger); }
+.adm-powers, .adm-steps { margin: 10px 0 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.adm-steps { list-style: decimal; padding-left: 20px; }
+.adm-powers li { display: flex; gap: 8px; align-items: flex-start; }
+.adm-powers .icon { color: var(--accent); margin-top: 3px; flex: none; }
+.adm-user-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.adm-user-bar .search-box { flex: 1 1 260px; }
+.adm-users td { vertical-align: top; }
+.adm-actions { justify-content: flex-end; gap: 6px; }
+.adm-name { color: var(--text); text-decoration: none; }
+@media (max-width: 700px) { .adm-users th:nth-child(3), .adm-users td:nth-child(3), .adm-users th:nth-child(4), .adm-users td:nth-child(4) { display: none; } }

@@ -106,6 +106,11 @@ async function recordLogin(userId, req, success) {
 /* ---------------------------------- routes --------------------------------- */
 router.get('/me', asyncRoute(async (req, res) => {
   const user = req.session.userId ? await loadUser(req.session.userId) : null;
+  if (user && user.suspended_at) { req.session.destroy(() => {}); return res.json({ user: null }); }
+  if (user && user.role !== 'admin' && config.adminEmails.includes(String(user.email).toLowerCase())) {
+    await pool.query("update public.users set role='admin' where id=$1", [user.id]);
+    user.role = 'admin';
+  }
   res.json({ user: user ? publicUser(user) : null });
 }));
 
@@ -203,6 +208,7 @@ router.post('/login', authLimiter, requireCaptcha, asyncRoute(async (req, res) =
     throw new HttpError(401, `Incorrect email or password. ${left} attempt${left === 1 ? '' : 's'} left before a temporary lock.`);
   }
 
+  if (user.suspended_at) throw new HttpError(403, 'This account has been suspended. Contact savant8wd@gmail.com if you think this is a mistake.');
   const { rows } = await pool.query(`update public.users set failed_login_count=0,locked_until=null,last_login_at=now() where id=$1 returning ${USER_COLUMNS}`, [user.id]);
   await startSession(req, user.id, req.body.remember === true);
   await recordLogin(user.id, req, true);

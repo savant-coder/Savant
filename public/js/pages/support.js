@@ -42,8 +42,10 @@ const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-$
 
 export async function renderSupport({ el, param, isCurrent }) {
   const admin = state.user.role === 'admin';
-  let tab = param ? 'mine' : 'new';
-  let openId = param || null;
+  // #/support/queue opens the staff queue (admins); #/support/<id> opens one ticket.
+  const wantsQueue = param === 'queue' && admin;
+  let tab = wantsQueue ? 'queue' : param ? 'mine' : 'new';
+  let openId = param && param !== 'queue' ? param : null;
   let mine = [];
   let payments = [];
 
