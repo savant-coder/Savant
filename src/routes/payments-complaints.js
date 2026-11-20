@@ -52,9 +52,10 @@ async function deliverComplaint(id){
  const q=await pool.query(`
   select c.id,c.reference,c.category,c.subject,c.description,c.urgency,c.status,c.created_at,
          c.payment_arrangement_id,u.name as student_name,u.email as student_email,
-         exists(select 1 from public.complaint_attachments a where a.complaint_id=c.id) as has_attachment
+         a.mime as attachment_mime,a.bytes as attachment_bytes
   from public.complaints c
   join public.users u on u.id=c.user_id
+  left join public.complaint_attachments a on a.complaint_id=c.id
   where c.id=$1
  `,[id]);
  if(!q.rows[0])return false;
@@ -80,13 +81,14 @@ async function deliverComplaint(id){
   '',
   'RELATED INFORMATION',
   'Linked payment arrangement: '+(c.payment_arrangement_id||'None'),
-  'Screenshot attached to ticket: '+(c.has_attachment?'Yes — view it in the Savant admin dashboard.':'No'),
+  'Screenshot attached: '+(c.attachment_bytes?'Yes — the original screenshot is attached to this email.':'No'),
   '',
   'Please review and respond to this complaint in the Savant admin dashboard.',
   'This email contains the submitted complaint details. Private payment credentials (such as UPI IDs, QR codes, passwords or OTPs) are never included.'
  ].join('\\n');
  try{
-  const result=await mailer.sendMail({to:'savant8wd@gmail.com',subject:'[Savant Complaint] '+c.reference+' — '+c.subject,text:details});
+  const attachments=c.attachment_bytes?[{filename:'savant-complaint-'+c.reference+(c.attachment_mime==='image/png'?'.png':c.attachment_mime==='image/webp'?'.webp':'.jpg'),content:c.attachment_bytes,contentType:c.attachment_mime}]:[];
+  const result=await mailer.sendMail({to:'savant8wd@gmail.com',subject:'[Savant Complaint] '+c.reference+' — '+c.subject,text:details,attachments});
   if(!result.delivered)throw Object.assign(new Error('Email provider did not deliver the notification.'),{code:'NOT_DELIVERED'});
   await pool.query('update public.complaint_notifications set sent_at=now(),last_error=null,updated_at=now() where complaint_id=$1',[id]);
   return true;
