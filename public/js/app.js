@@ -16,6 +16,7 @@ import { heroReady, initBackground, setBackground, setBackgroundTheme } from './
 import { loadThree, webglAvailable } from './core/scene3d.js';
 import { avatar } from './core/images.js';
 import { enhanceSelects } from './core/select.js';
+import { renderDock, updateDock, openAtlas, atlasIsOpen, setBadgeSource, destroyDock } from './core/dock.js';
 import { renderDashboard } from './pages/dashboard.js';
 import { renderListings } from './pages/listings.js';
 import { renderCommons } from './pages/commons.js';
@@ -36,19 +37,19 @@ const NAV_KIND = { commons: 'posts', money: 'transactions' };
 
 const NAV = [
   { section: 'Workspace' },
-  { route: 'dashboard', label: 'Dashboard', icon: 'home' },
-  { route: 'assistant', label: 'Savant AI', icon: 'sparkles' },
-  { route: 'inbox', label: 'Inbox', icon: 'inbox', badge: 'inbox' },
-  { route: 'messages', label: 'Messages', icon: 'message', badge: 'messages' },
-  { route: 'saved', label: 'Saved', icon: 'bookmark' },
+  { route: 'dashboard', label: 'Dashboard', short: 'Home', icon: 'home', desc: 'Your day at a glance: deadlines, requests and money.' },
+  { route: 'assistant', label: 'Savant AI', short: 'AI', icon: 'sparkles', desc: 'Ask anything about Savant, find listings, get help.' },
+  { route: 'inbox', label: 'Inbox', icon: 'inbox', badge: 'inbox', desc: 'Requests you sent and received. Accept, decline, complete.' },
+  { route: 'messages', label: 'Messages', short: 'Chats', icon: 'message', badge: 'messages', desc: 'Direct messages and friends.' },
+  { route: 'saved', label: 'Saved', icon: 'bookmark', desc: 'Listings you bookmarked for later.' },
   { section: 'Earn & grow' },
-  ...Object.values(modules).map(m => ({ route: m.route, label: m.title, icon: m.icon })),
-  { route: 'commons', label: 'The Commons', icon: 'message' },
+  ...Object.entries(modules).map(([kind, m]) => ({ route: m.route, label: m.title, icon: m.icon, kind, desc: m.description })),
+  { route: 'commons', label: 'The Commons', icon: 'message', kind: 'posts', desc: 'Questions, advice and discussion from your campus.' },
   { section: 'Manage' },
-  { route: 'money', label: 'Money Matters', icon: 'wallet' },
-  { route: 'profile', label: 'Profile & Security', icon: 'user' },
-  { route: 'payments', label: 'Payments & Support', icon: 'wallet' },
-  { route: 'admin', label: 'Admin', icon: 'shield', admin: true }
+  { route: 'money', label: 'Money Matters', icon: 'wallet', kind: 'transactions', desc: 'Private income and expense tracker with a budget.' },
+  { route: 'profile', label: 'Profile & Security', icon: 'user', desc: 'Your profile, CVs, privacy, password and login activity.' },
+  { route: 'payments', label: 'Payments & Support', icon: 'flag', desc: 'Pay online, escrow, UPI details and support requests.' },
+  { route: 'admin', label: 'Admin', icon: 'shield', admin: true, desc: 'Moderation queue, verification and complaints.' }
 ];
 
 const PAGES = {
@@ -86,28 +87,20 @@ window.addEventListener('sv-scheme', () => {
   requestAnimationFrame(() => setBackgroundTheme());
   const dark = document.documentElement.dataset.theme === 'dark';
   $$('[data-action="theme"]').forEach(b => { b.innerHTML = icon(dark ? 'sun' : 'moon'); });
+  // deck-repaint-hook: force the flip cards' 3D layers to repaint with the new colours.
+  $$('.deck').forEach(d => { d.classList.toggle('repaint', false); void d.offsetWidth; d.classList.toggle('repaint', true); });
+  renderNav();
 });
 
 /* --------------------------------- Shell ---------------------------------- */
 function renderShell() {
   const u = state.user;
   document.documentElement.classList.remove('on-auth');
-  $('#app').innerHTML = `<div class="shell">
-    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
-      <a class="brand brand-link" href="#/profile" title="Your profile">${avatar(u.name, u.avatarUrl, 'brand-avatar')}<span>Savant</span></a>
-      <nav class="nav" id="nav"></nav>
-      <div class="sidebar-foot">
-        <div class="user-chip">
-          <a href="#/profile" class="chip-avatar" aria-label="Your profile">${avatar(u.name, u.avatarUrl, 'sm')}</a>
-          <div class="meta"><div class="name">${esc(u.name)}</div><div class="email">${esc(u.email)}</div></div>
-          <button class="btn btn-ghost btn-icon btn-sm" data-action="logout" title="Log out" aria-label="Log out">${icon('logout')}</button>
-        </div>
-      </div>
-    </aside>
-    <div class="scrim" id="scrim" data-action="close-menu"></div>
+  $('#app').innerHTML = `<div class="shell has-dock">
+    <div id="dock-host"></div>
     <div class="main">
       <header class="topbar">
-        <button class="btn btn-ghost btn-icon menu-toggle" data-action="menu" aria-label="Open menu">${icon('menu')}</button>
+        <a class="wordmark" href="#/dashboard" aria-label="Savant home"><span>Savant</span></a>
         <button class="search-trigger" data-action="palette" aria-label="Search everything">${icon('search')}<span>Search gigs, items, people…</span><kbd>Ctrl K</kbd></button>
         <div class="topbar-actions">
           <button class="btn btn-ghost btn-icon" data-action="theme" aria-label="Toggle dark mode" title="Toggle dark mode">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>
@@ -118,17 +111,16 @@ function renderShell() {
       <main class="content" id="content" tabindex="-1"></main>
     </div>
   </div>`;
+  renderDock($('#dock-host'), { nav: visibleNav(), user: u, avatarHtml: avatar(u.name, u.avatarUrl, 'sm') });
+  setBadgeSource(() => state.badges);
   renderNav();
 }
 
+const visibleNav = () => NAV.filter(n => !n.admin || (state.user && state.user.role === 'admin'));
+
+/** Highlight the current page in the dock and refresh its unread badges. */
 function renderNav() {
-  const nav = $('#nav');
-  if (!nav) return;
-  const route = currentRoute();
-  nav.innerHTML = NAV.filter(n => !n.admin || state.user.role === 'admin').map(n => n.section
-    ? `<div class="nav-label">${n.section}</div>`
-    : `<a href="#/${n.route}" class="${route === n.route ? 'active' : ''}" ${routeToKind[n.route] || NAV_KIND[n.route] ? `data-kind="${routeToKind[n.route] || NAV_KIND[n.route]}"` : ''} ${route === n.route ? 'aria-current="page"' : ''}>${icon(n.icon)}<span class="nav-text">${n.label}</span>${n.badge && state.badges[n.badge] ? '' : icon('arrowRight', 'icon-sm nav-arrow')}${n.badge && state.badges[n.badge] ? `<span class="count">${state.badges[n.badge]}</span>` : ''}</a>`
-  ).join('');
+  updateDock(currentRoute(), state.badges);
 }
 
 /** Refresh the unread inbox badge; notify when new requests arrive. */
@@ -190,8 +182,9 @@ async function renderRoute() {
 }
 
 /* ------------------------------ Mobile menu ------------------------------- */
-function openMenu() { $('#sidebar')?.classList.add('open'); $('#scrim')?.classList.add('show'); }
-function closeMenu() { $('#sidebar')?.classList.remove('open'); $('#scrim')?.classList.remove('show'); }
+// The old slide-in sidebar is replaced by the dock; "menu" now opens Atlas.
+function openMenu() { openAtlas(); }
+function closeMenu() { /* nothing to close: Atlas closes itself on navigation */ }
 
 /* ------------------------------ Quick create ------------------------------ */
 function quickCreate() {
@@ -291,6 +284,7 @@ async function logout() {
   state.user = null;
   clearInterval(badgeTimer);
   unmountAssistantWidget();
+  destroyDock();
   if (pageCleanup) { pageCleanup(); pageCleanup = null; }
   history.replaceState(null, '', location.pathname);
   await pageTransition(() => renderAuth('login'));
@@ -299,7 +293,6 @@ async function logout() {
 
 document.addEventListener('click', event => {
   // Any navigation tap closes the mobile menu, even when it targets the current page.
-  if (event.target.closest('.nav a')) closeMenu();
   const action = event.target.closest('[data-action]')?.dataset.action;
   if (!action) return;
   ({
@@ -330,6 +323,7 @@ function showShortcuts() {
     body: `<div class="list">
       <div class="list-item"><span class="grow">Search everything</span><kbd>Ctrl</kbd> <kbd>K</kbd></div>
       <div class="list-item"><span class="grow">New post</span><kbd>N</kbd></div>
+      <div class="list-item"><span class="grow">Open Atlas (every page)</span><kbd>M</kbd></div>
       ${Object.entries(label).map(([k, v]) => `<div class="list-item"><span class="grow">Go to ${esc(v)}</span><kbd>G</kbd> <kbd>${k.toUpperCase()}</kbd></div>`).join('')}
     </div>`
   });
@@ -342,6 +336,7 @@ document.addEventListener('keydown', event => {
   pendingG = 0;
   if (key === 'g') { pendingG = Date.now(); return; }
   if (key === 'n') { event.preventDefault(); return quickCreate(); }
+  if (key === 'm' && !atlasIsOpen()) { event.preventDefault(); return openAtlas(); }
   if (event.key === '?') { event.preventDefault(); return showShortcuts(); }
 });
 
@@ -376,12 +371,11 @@ function enterApp(user, previousLoginAt, isNew) {
 
 export function updateUser(user) {
   state.user = user;
-  const chip = $('.user-chip');
-  const brand = $('.brand-link');
-  if (brand) brand.innerHTML = `${avatar(user.name, user.avatarUrl, 'brand-avatar')}<span>Savant</span>`;
-  if (chip) {
-    chip.querySelector('.name').textContent = user.name;
-    chip.querySelector('.chip-avatar').innerHTML = avatar(user.name, user.avatarUrl, 'sm');
+  const me = $('.dock-me');
+  if (me) {
+    me.querySelector('.dock-avatar').innerHTML = avatar(user.name, user.avatarUrl, 'sm');
+    me.querySelector('.dock-label b').textContent = user.name;
+    me.setAttribute('aria-label', `Your profile: ${user.name}`);
   }
 }
 
@@ -406,6 +400,7 @@ async function boot() {
     if (!state.user) return;
     state.user = null;
     unmountAssistantWidget();
+    destroyDock();
     renderAuth('login');
     toast('Your session has ended. Please log in again.', 'error');
   });

@@ -238,3 +238,22 @@ Accepted gigs, Campus Bazaar enquiries and tutoring requests can be paid online 
 **Database.** `gateway_payments`, `razorpay_events` and `payment_profiles.razorpay_account_id`, in `supabase/migrations/20261121_razorpay_escrow.sql` (also appended to `schema.sql`; additive and idempotent).
 
 **Tests.** `tests/razorpay.test.js` runs the full flow against a simulated Razorpay API with test-only keys.
+
+## Navigation and 3D background
+
+- **Dock** (`public/js/core/dock.js`): a floating vertical dock replaces the usual full-height sidebar. Icons are tinted with each module's colour, magnify as the pointer passes, show a pop-out label with unread counts and the keyboard shortcut (G then a letter), and a liquid highlight slides to the current page. On phones it becomes a bottom tab bar.
+- **Atlas**: a full-screen launcher (dock logo, the **M** key, or "All" on phones) listing every destination with a description and live counts. Type to filter, arrow keys to move, Enter to open.
+- **3D background** (`public/js/core/scene3d.js`): 34 glossy shapes of 12 kinds (spheres, pills, rings, cylinders, gems, knots, cones, cubes, hoops) with the cursor ripple. On empty page space you can grab a shape and throw it, click to send a splash through the ripple, or double-click to drop in a new random shape. Text, buttons and forms are never affected.
+
+## Demo plan (7 to 8 minutes)
+
+| Minute | Rubric item | Show this |
+| --- | --- | --- |
+| 0:00 | Login + CAPTCHA | Log in with the CAPTCHA unticked (refused), a wrong password (refused by the server), then correctly. Mention email verification codes at sign-up. |
+| 1:00 | UI/UX, innovation | Dashboard: the dock (hover to magnify), Atlas (press M), flip cards, dark mode, grab and throw a 3D shape, click for a ripple. |
+| 2:30 | Form validation | Gig Exchange → "Post a project" → submit empty (browser errors, no request sent). Then explain that the server re-checks every field using the same rules in `shared/validation.js` (try a bad budget). |
+| 3:30 | CRUD | Create a gig, find it with search, edit its budget, delete it. Show the card and table views. |
+| 4:30 | Data presentation | Sorting (lowest/highest price, table column sort), category chips, status filter, "Only mine", Ctrl+K global search, Money Matters charts. |
+| 5:30 | Extra features | Accept a request → chat + payment arrangement with escrow; Savant AI drafts a complaint you confirm; profiles with verification ticks and reviews. |
+| 6:30 | Code quality | Folder structure (`src/routes`, `src/services`, `public/js/core`), shared validation, comments, `npm test`. |
+| 7:00 | Q&A | |
