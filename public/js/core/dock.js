@@ -43,7 +43,7 @@ export function renderDock(container, { nav, avatarHtml, user, onLogout }) {
         <span class="dock-logo-mark">S</span>
       </button>
       <div class="dock-rail" id="dock-rail" role="list">
-        <span class="dock-blob" aria-hidden="true"></span>
+        <span class="dock-blob" aria-hidden="true"><span class="dock-blob-fill"></span></span>
         ${nav.map(n => n.section
           ? '<span class="dock-sep" aria-hidden="true"></span>'
           : `<a class="dock-item" role="listitem" href="#/${n.route}" data-route="${n.route}" ${n.kind ? `data-kind="${n.kind}"` : ''} aria-label="${esc(n.label)}">
@@ -144,18 +144,26 @@ function bindMagnify(dock) {
     const extra = mags.map(m => (m - 1) * size * 0.5);
     const total = extra.reduce((a, b) => a + b, 0);
     let before = 0;
+    const offsets = extra.map((e, i) => { const o = before - (total - before - e); before += e; return o; });
+    // Keep the magnified group inside the dock: if the first or last icon would be pushed past
+    // the rail's padding, shift the whole group back instead of overlapping other buttons.
+    const room = 10;
+    const last = offsets.length - 1;
+    const topOver = Math.max(0, -(offsets[0] - extra[0]) - room);
+    const bottomOver = Math.max(0, offsets[last] + extra[last] - room);
+    const shift = topOver && bottomOver ? (topOver - bottomOver) / 2 : topOver - bottomOver;
     let activeOffset = 0, activeMag = 1;
     for (let i = 0; i < items.length; i += 1) {
-      const offset = before - (total - before - extra[i]);
-      before += extra[i];
+      const offset = offsets[i] + shift;
       items[i].style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
       if (icons[i]) icons[i].style.transform = `translate3d(${((mags[i] - 1) * size * 0.32).toFixed(2)}px, 0, 0) scale(${mags[i].toFixed(3)})`;
       if (items[i].classList.contains('active')) { activeOffset = offset; activeMag = mags[i]; }
     }
     if (blob) {
-      // Follow the active icon instantly (the page-to-page slide keeps its own transition).
-      blob.style.translate = `${((activeMag - 1) * size * 0.32).toFixed(2)}px ${activeOffset.toFixed(2)}px`;
-      blob.style.scale = activeMag.toFixed(3);
+      // The outer blob slides between pages (CSS transition); the inner fill follows the
+      // active icon's magnify offset and size every frame, scaling around its own centre.
+      const fill = blob.firstElementChild;
+      if (fill) fill.style.transform = `translate3d(${((activeMag - 1) * size * 0.32).toFixed(2)}px, ${activeOffset.toFixed(2)}px, 0) scale(${activeMag.toFixed(3)})`;
     }
     if (moving || y !== null) raf = requestAnimationFrame(frame);
   };

@@ -282,7 +282,9 @@ router.post('/assistant/conversations/:id/messages', asyncRoute(async (req, res)
       if (ctx.drafts.length) await pool.query("update public.ai_pending_actions set status='cancelled', decided_at=now() where id=any($1)", [ctx.drafts.map(d => d.id)]);
       if (error instanceof ai.AiError) {
         await pool.query('update public.ai_conversations set updated_at=now() where id=$1', [c.id]);
-        return res.status(error.status).json({ error: error.message, code: error.code, message: presentMessage(userMessage), retryable: error.code !== 'not_configured' && error.code !== 'auth' });
+        // Admins also get the technical reason, so the problem can be fixed without server logs.
+        const detail = req.user.role === 'admin' && error.detail ? { detail: error.detail } : {};
+        return res.status(error.status).json({ error: error.message, code: error.code, message: presentMessage(userMessage), retryable: error.code !== 'not_configured' && error.code !== 'auth', ...detail });
       }
       throw error;
     }

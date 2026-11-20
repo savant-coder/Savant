@@ -141,7 +141,7 @@ export function createChat(root, { variant = 'widget', onChange = () => {} } = {
     }
     log.innerHTML = messages.map(messageHtml).join('')
       + (sending ? `<div class="ai-msg assistant" data-state="loading"><span class="ai-avatar" aria-hidden="true">${icon('sparkles', 'icon-sm')}</span><div class="ai-typing" aria-label="Savant AI is typing"><i></i><i></i><i></i></div></div>` : '')
-      + (failed ? `<div class="ai-state ai-error" data-state="error" role="alert">${icon('alert', 'icon-sm')}<span>${esc(failed.error)}</span>${failed.retryable ? '<button type="button" class="btn btn-sm" data-ai="retry">Try again</button>' : ''}</div>` : '');
+      + (failed ? `<div class="ai-state ai-error" data-state="error" role="alert">${icon('alert', 'icon-sm')}<span>${esc(failed.error)}${failed.detail ? `<small class="ai-err-detail">${esc(failed.detail)}</small>` : ''}</span>${failed.retryable ? '<button type="button" class="btn btn-sm" data-ai="retry">Try again</button>' : ''}</div>` : '');
     scrollDown();
   }
 
@@ -189,7 +189,9 @@ export function createChat(root, { variant = 'widget', onChange = () => {} } = {
       const m = messages.find(x => x.clientId === clientId);
       if (error.data && error.data.message && m) Object.assign(m, error.data.message, { clientId, failed: false });
       if (error.data && error.data.code === 'not_configured') { status = await assistantStatus(true).catch(() => status); }
-      failed = { clientId, content, error: error.message || 'Something went wrong.', retryable: error.status !== 400 && error.status !== 404 && !(error.data && error.data.retryable === false) };
+      const d = error.data && error.data.detail;
+      failed = { clientId, content, error: error.message || 'Something went wrong.', retryable: error.status !== 400 && error.status !== 404 && !(error.data && error.data.retryable === false),
+        detail: d ? `Admin detail: ${d.category}${d.status ? `, HTTP ${d.status}` : ''}, ${d.error}${d.detail ? `: ${d.detail}` : ''}` : '' };
       if (error.status === 404) { conversationId = null; onChange({ id: null, missing: true }); }
     } finally {
       setBusy(false);

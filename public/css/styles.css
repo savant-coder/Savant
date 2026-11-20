@@ -1554,7 +1554,8 @@ html.ai-open .toasts { bottom: 20px; right: 440px; }
 .wordmark span { background: linear-gradient(100deg, var(--text) 55%, var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
 .dock {
-  --size: clamp(32px, calc((100dvh - 200px) / 19), 44px);
+  /* Height budget: logo + 18 items + 3 separators + avatar + logout + padding, about 21.5 icon heights + 190px */
+  --size: clamp(24px, calc((100dvh - 194px) / 21.5), 44px);
   position: fixed; left: 18px; top: 50%; transform: translateY(-50%); z-index: 40;
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px;
   max-height: calc(100dvh - 24px);
@@ -1569,7 +1570,7 @@ html.ai-open .toasts { bottom: 20px; right: 440px; }
 .dock-logo::before { content: ""; position: absolute; inset: 0; background: conic-gradient(from 0deg, transparent 0 70%, color-mix(in srgb, var(--accent) 70%, transparent), transparent); animation: dock-spin 3.2s linear infinite; opacity: .55; }
 .dock-logo-mark { position: relative; }
 .dock-logo:hover { transform: scale(1.08) rotate(-8deg); }
-.dock-rail { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 0; min-height: 0; }
+.dock-rail { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 14px 0; min-height: 0; }
 .dock-sep { width: 18px; height: 1px; background: var(--border-strong); margin: 4px 0; flex: none; }
 .dock-foot { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); }
 
@@ -1594,10 +1595,15 @@ html.ai-open .toasts { bottom: 20px; right: 440px; }
 /* Liquid highlight behind the active item: slides with a little overshoot */
 .dock-blob {
   --y: 0px; position: absolute; left: 50%; top: 0; width: calc(var(--size) + 4px); height: calc(var(--size) + 4px); z-index: 0;
-  transform: translate(-50%, calc(var(--y) - 50%)); border-radius: 36%;
+  transform: translate(-50%, calc(var(--y) - 50%));
+  transition: transform .55s cubic-bezier(.34, 1.56, .64, 1), opacity .3s;
+}
+/* The coloured shape: follows the magnified icon each frame and scales around its own centre */
+.dock-blob-fill {
+  position: absolute; inset: 0; border-radius: 36%; transform-origin: center; will-change: transform;
   background: var(--blob-mod, var(--accent));
   box-shadow: 0 8px 22px color-mix(in srgb, var(--blob-mod, var(--accent)) 45%, transparent);
-  transition: transform .55s cubic-bezier(.34, 1.56, .64, 1), background-color .4s, opacity .3s, border-radius .55s;
+  transition: background-color .4s;
   animation: dock-breathe 4s ease-in-out infinite;
 }
 .dock-item.active { background: transparent; }
@@ -1670,7 +1676,8 @@ html.atlas-open { overflow: hidden; }
 
 /* Phone tab bar (the dock moves to the bottom) */
 .tabbar { display: none; }
-@media (max-width: 900px) {
+/* Narrow or very short windows: the dock becomes a bottom tab bar (everything else lives in Atlas) */
+@media (max-width: 900px), (max-height: 660px) {
   .dock { display: none; }
   .shell.has-dock .main { margin-left: 0; padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
   .tabbar {
@@ -1695,8 +1702,8 @@ html.atlas-open { overflow: hidden; }
 @keyframes dock-breathe { 0%, 100% { border-radius: 36%; } 50% { border-radius: 42% 30% 40% 32%; } }
 @keyframes atlas-in { from { opacity: 0; transform: translateY(10px); } }
 @media (prefers-reduced-motion: reduce) {
-  .dock-logo::before, .dock-blob { animation: none; }
-  .dock-blob, .dock-item, .atlas, .atlas-inner, .atlas-tile { transition: none; animation: none; }
+  .dock-logo::before, .dock-blob, .dock-blob-fill { animation: none; }
+  .dock-blob, .dock-blob-fill, .dock-item, .atlas, .atlas-inner, .atlas-tile { transition: none; animation: none; }
 }
 
 /* Deck flip cards: each front carries its module colour in both themes; the back is always clearly lighter/different */
@@ -1910,3 +1917,5 @@ body:has(.ai-page) .toasts { bottom: auto; top: 84px; }
 .ai-admin-diag ul { margin: 6px 0; padding-left: 18px; }
 .ai-diag-result.ok { color: var(--success); }
 .ai-diag-result.bad { color: var(--danger); }
+
+.ai-err-detail { display: block; margin-top: 4px; font-family: var(--font-mono); font-size: 11px; opacity: .85; overflow-wrap: anywhere; }

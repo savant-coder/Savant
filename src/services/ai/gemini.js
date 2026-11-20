@@ -14,7 +14,14 @@ const { GoogleGenAI, ApiError, FunctionCallingConfigMode } = require('@google/ge
 const { AiError, aiError } = require('./provider');
 
 const TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 25000);
-const MAX_OUTPUT_TOKENS = Number(process.env.AI_MAX_OUTPUT_TOKENS || 1024);
+// Newer Gemini models spend part of this budget on internal "thinking", so leave room for the answer.
+const MAX_OUTPUT_TOKENS = Number(process.env.AI_MAX_OUTPUT_TOKENS || 4096);
+// v1beta is the Gemini API version that documents system instructions and function calling.
+const API_VERSION = (process.env.AI_API_VERSION || 'v1beta').trim();
+
+/** The most recent failure, for the admin diagnostics (no secrets). */
+let lastFailure = null;
+const getLastFailure = () => lastFailure;
 
 /** Map SDK / network errors to friendly AiErrors and log a diagnostic without secrets. */
 function translate(error, model) {
@@ -31,12 +38,15 @@ function translate(error, model) {
   // Server-side diagnostic: status and category only. The SDK message can echo
   // request details, so only a short, key-free excerpt is kept.
   const hint = String((error && error.message) || '').replace(/key=[^&\s]+/gi, 'key=[redacted]').replace(/AIza[\w-]{20,}/g, '[redacted]').slice(0, 160);
-  console.error(`[savant-ai] Gemini request failed: category=${code} status=${status || 'n/a'} model=${model}${code === 'model' ? ' (check AI_MODEL; no fallback model is used)' : ''}${code === 'auth' ? ' (check GEMINI_API_KEY)' : ''} detail="${hint}"`);
-  return aiError(code);
+  console.error(`[savant-ai] Gemini request failed: category=${code} status=${status || 'n/a'} model=${model}${code === 'model' ? ' (check AI_MODEL; no fallback model is used)' : ''}${code === 'auth' ? ' (check GEMINI_API_KEY)' : ''} error=${(error && error.name) || 'Error'} detail="${hint}"`);
+  lastFailure = { at: new Date().toISOString(), category: code, status: status || null, error: (error && error.name) || 'Error', detail: hint };
+  const out = aiError(code);
+  out.detail = lastFailure;
+  return out;
 }
 
 function createGeminiProvider({ apiKey, model }) {
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: TIMEOUT_MS, retryOptions: { attempts: 1 } } });
+  const ai = new GoogleGenAI({ apiKey, apiVersion: API_VERSION, httpOptions: { apiVersion: API_VERSION, timeout: TIMEOUT_MS, retryOptions: { attempts: 1 } } });
 
   async function call(contents, system, tools, allowTools) {
     const controller = new AbortController();
@@ -95,7 +105,9 @@ function createGeminiProvider({ apiKey, model }) {
       try { text = (response.text || '').trim(); } catch { text = ''; }
       if (!text) {
         if (candidate.finishReason === 'SAFETY' || candidate.finishReason === 'PROHIBITED_CONTENT') throw aiError('blocked');
-        throw aiError('bad_response');
+        lastFailure = { at: new Date().toISOString(), category: 'bad_response', status: 200, error: 'EmptyAnswer', detail: `Gemini returned no text (finishReason=${candidate.finishReason || 'none'}).` };
+        console.error(`[savant-ai] Gemini returned no text: finishReason=${candidate.finishReason || 'none'} model=${model}`);
+        const out = aiError('bad_response'); out.detail = lastFailure; throw out;
       }
       return { text, toolCalls, model };
     }
@@ -114,4 +126,4 @@ function createGeminiProvider({ apiKey, model }) {
   return { name: 'gemini', model, generate, ping };
 }
 
-module.exports = { createGeminiProvider, translate };
+module.exports = { createGeminiProvider, translate, getLastFailure, API_VERSION };
