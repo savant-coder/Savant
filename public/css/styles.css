@@ -1718,3 +1718,66 @@ html.bg-grabbing, html.bg-grabbing * { cursor: grabbing !important; user-select:
 #arrangements .row, #admin-list .row, #escrow-list .row, #upi-form, #complaint-form { flex-wrap: wrap; min-width: 0; }
 #admin-list .row > input, #escrow-list .row > input { flex: 1 1 180px; min-width: 0; max-width: 100%; }
 #admin-list .row > span, #escrow-list .row > span { flex-basis: 100%; }
+
+/* 14. Card contrast, light-mode flip cards, stronger type ------------------- */
+/* Cards stand apart from the page in both themes: a visible edge and shadow in light mode,
+   a lifted (lighter) surface in dark mode. */
+:root {
+  --card-bg: var(--surface);
+  --card-edge: color-mix(in srgb, var(--text) 10%, transparent);
+  --card-shadow: 0 1px 2px rgba(11, 11, 18, .06), 0 10px 30px rgba(11, 11, 18, .08);
+}
+:root[data-theme="dark"] {
+  --card-bg: color-mix(in srgb, var(--surface) 86%, #ffffff);
+  --card-edge: rgba(255, 255, 255, .1);
+  --card-shadow: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 14px 34px rgba(0, 0, 0, .5);
+}
+.card:not(.is-blue):not(.is-lime):not(.is-ink), .atlas-tile, .ai-panel, .dock, .tabbar, .modal {
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--card-shadow);
+}
+.card.is-blue, .card.is-lime, .card.is-ink { box-shadow: var(--card-shadow); }
+.dock, .tabbar { background-color: color-mix(in srgb, var(--card-bg) 82%, transparent); }
+.card .field input, .card .field select, .card .field textarea, .card .input { background: var(--bg); }
+:root[data-theme="dark"] .ai-msg.assistant .ai-bubble { background: color-mix(in srgb, var(--card-bg) 70%, #ffffff 8%); }
+
+/* Flip cards, light mode: soft module-coloured fronts, bold module-coloured backs */
+:root:not([data-theme="dark"]) .play-front {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--mod) 34%, #ffffff) 0%, color-mix(in srgb, var(--mod) 12%, #ffffff) 70%);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mod) 30%, transparent), 0 10px 28px color-mix(in srgb, var(--mod) 18%, transparent);
+}
+:root:not([data-theme="dark"]) .play-front .play-head,
+:root:not([data-theme="dark"]) .play-front .play-unit { color: color-mix(in srgb, var(--mod) 45%, var(--ink)); }
+:root:not([data-theme="dark"]) .play-front .play-icon .icon { color: color-mix(in srgb, var(--mod) 80%, #000000); }
+:root:not([data-theme="dark"]) .play-front h3 { color: var(--ink); }
+:root:not([data-theme="dark"]) .play-front .play-glow { background: radial-gradient(420px circle at var(--mx) var(--my), rgba(255, 255, 255, .55), transparent 45%); }
+:root:not([data-theme="dark"]) .play-card:first-child .play-front { background: linear-gradient(160deg, color-mix(in srgb, var(--blue) 80%, white), var(--blue) 55%, var(--blue-deep)); color: #fff; }
+:root:not([data-theme="dark"]) .play-card:first-child .play-front .play-head,
+:root:not([data-theme="dark"]) .play-card:first-child .play-front .play-unit { color: rgba(255, 255, 255, .75); }
+:root:not([data-theme="dark"]) .play-card:first-child .play-front .play-icon .icon,
+:root:not([data-theme="dark"]) .play-card:first-child .play-front h3 { color: #fff; }
+:root:not([data-theme="dark"]) .play-back {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--mod) 88%, #000000), color-mix(in srgb, var(--mod) 62%, #000000));
+  color: #ffffff; box-shadow: 0 20px 44px color-mix(in srgb, var(--mod) 30%, transparent);
+}
+:root:not([data-theme="dark"]) .play-back::before { background: rgba(255, 255, 255, .45); }
+:root:not([data-theme="dark"]) .play-back .play-head, :root:not([data-theme="dark"]) .play-back .play-unit { color: rgba(255, 255, 255, .75); }
+:root:not([data-theme="dark"]) .play-back .play-count, :root:not([data-theme="dark"]) .play-back .play-desc { color: #ffffff; }
+:root:not([data-theme="dark"]) .play-back .play-open { background: #ffffff; color: var(--ink); }
+
+/* Stronger type: titles, numbers and labels carry the hierarchy */
+.page-head h1, .welcome h1 { font-weight: 650; }
+.content h2, .content h3, .card-head h3, .modal-head h2 { font-weight: 650; letter-spacing: -.02em; }
+.play-foot h3, .play-front h3 { font-weight: 650; }
+.play-foot .play-count, .play-back .play-count { font-weight: 700; }
+.card.stat .value, .stat .value { font-weight: 700; }
+.stat-label, .play-unit, .badge, .eyebrow { font-weight: 600; }
+.list-item .title, .item-card .top h3, .item-card h3, .friend-row .title, .ai-history-open .title { font-weight: 650; }
+.price, .item-card .price, [class*="price"] { font-weight: 700; }
+.table th { font-weight: 650; }
+.table td:first-child, .table td:first-child .link-btn { font-weight: 600; }
+.card-head p, .page-head p { font-weight: 450; }
+.dock-label b, .atlas-text b, .tab-item.active .tab-text { font-weight: 650; }
+.btn { font-weight: 600; }
