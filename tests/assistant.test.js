@@ -176,6 +176,14 @@ if (!process.env.TEST_DATABASE_URL) {
     assert.equal((await alice('GET', '/api/auth/me')).status, 200);
   });
 
+  test('only admins see why the assistant is unavailable, and only admins can test the connection', async () => {
+    provider.setProviderForTests(null);
+    const st = await alice('GET', '/api/assistant/status');
+    assert.equal(st.data.available, false);
+    assert.equal(st.data.problems, undefined, 'students never see configuration details');
+    assert.equal((await alice('POST', '/api/assistant/test-connection')).status, 403);
+  });
+
   test('Gemini errors map to friendly codes without leaking the key', () => {
     const { ApiError } = require('@google/genai');
     const { translate } = require('../src/services/ai/gemini');

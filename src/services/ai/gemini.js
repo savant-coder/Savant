@@ -102,7 +102,16 @@ function createGeminiProvider({ apiKey, model }) {
     throw aiError('bad_response');
   }
 
-  return { name: 'gemini', model, generate };
+  /** Minimal request used by the admin "Test connection" button. */
+  async function ping() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      await ai.models.generateContent({ model, contents: [{ role: 'user', parts: [{ text: 'Reply with the word OK.' }] }], config: { maxOutputTokens: 5, abortSignal: controller.signal } });
+    } catch (error) { throw translate(error, model); } finally { clearTimeout(timer); }
+  }
+
+  return { name: 'gemini', model, generate, ping };
 }
 
 module.exports = { createGeminiProvider, translate };

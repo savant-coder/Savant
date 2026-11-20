@@ -14,7 +14,7 @@
  */
 const express = require('express');
 const { pool } = require('../db');
-const { asyncRoute, HttpError } = require('../middleware');
+const { asyncRoute, HttpError, requireAdmin } = require('../middleware');
 const ai = require('../services/ai/provider');
 const tools = require('../services/ai/tools');
 const redressal = require('./redressal');
@@ -151,8 +151,21 @@ async function loadHistory(conversationId) {
 /* -------------------------------- Routes ---------------------------------- */
 router.get('/assistant/status', (req, res) => {
   const s = ai.status();
-  res.json({ available: s.available, suggestions: SUGGESTIONS, maxMessageLength: MAX_MESSAGE });
+  // Admins also see why it is unavailable (setting names only, never values).
+  const admin = req.user.role === 'admin' ? { problems: s.problems, model: s.model } : {};
+  res.json({ available: s.available, suggestions: SUGGESTIONS, maxMessageLength: MAX_MESSAGE, ...admin });
 });
+
+/** Admin only: make one tiny request to Gemini and report whether the key and model work. */
+const checkLimit = new Map();
+router.post('/assistant/test-connection', requireAdmin, asyncRoute(async (req, res) => {
+  const last = checkLimit.get(req.user.id) || 0;
+  if (Date.now() - last < 10000) throw new HttpError(429, 'Please wait a few seconds before testing again.');
+  checkLimit.set(req.user.id, Date.now());
+  const result = await ai.testConnection();
+  console.log(`[savant-ai] connection test by admin: ${result.ok ? 'ok' : result.code}`);
+  res.json(result);
+}));
 
 router.get('/assistant/conversations', asyncRoute(async (req, res) => {
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));

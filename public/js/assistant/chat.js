@@ -107,8 +107,14 @@ export function createChat(root, { variant = 'widget', onChange = () => {} } = {
   function render() {
     if (destroyed) return;
     if (status && !status.available) {
+      const isAdmin = state.user && state.user.role === 'admin';
       log.innerHTML = `<div class="ai-state" data-state="unavailable">${icon('info')}<h3>Savant AI is not available right now</h3>
-        <p>The assistant has not been switched on for this server, or it is temporarily offline. Everything else on Savant works as usual.</p></div>`;
+        <p>The assistant has not been switched on for this server, or it is temporarily offline. Everything else on Savant works as usual.</p>
+        ${isAdmin ? `<div class="ai-admin-diag"><b>Admin details</b>
+          <ul>${(status.problems || []).map(p => `<li>${esc(p)}</li>`).join('') || '<li>The configuration looks complete.</li>'}</ul>
+          <p class="tiny muted">Set these in Render, under the web service's Environment tab, then redeploy.</p>
+          <button type="button" class="btn btn-sm" data-ai="test">${icon('refresh', 'icon-sm')}Test connection</button>
+          <p class="ai-diag-result tiny" aria-live="polite"></p></div>` : ''}</div>`;
       input.disabled = true; sendBtn.disabled = true;
       return;
     }
@@ -125,6 +131,7 @@ export function createChat(root, { variant = 'widget', onChange = () => {} } = {
               ${CAPABILITIES.map(([ic, title, text]) => `<li><span class="ai-cap-icon">${icon(ic, 'icon-sm')}</span><span><b>${title}</b><small>${text}</small></span></li>`).join('')}
             </ul>
             <p class="ai-intro-note">${icon('lock', 'icon-sm')} I only see your own account, and I never ask for passwords, OTPs, UPI PINs or card details.</p>
+            ${state.user && state.user.role === 'admin' ? '<p class="ai-intro-note"><button type="button" class="link-btn" data-ai="test">Test connection to Gemini (admin)</button> <span class="ai-diag-result"></span></p>' : ''}
           </div></div>
         </div>
         <p class="ai-try">Try one of these</p>
@@ -225,8 +232,23 @@ export function createChat(root, { variant = 'widget', onChange = () => {} } = {
     if (what === 'suggest') send(el.textContent.trim());
     else if (what === 'retry' && failed) send(failed.content, failed.clientId);
     else if (what === 'reload') open(conversationId);
+    else if (what === 'test') testConnection(el);
     else if (what === 'confirm' || what === 'cancel') decide(el.closest('[data-action-id]').dataset.actionId, what, el);
   });
+
+  /** Admin: one tiny request to Gemini, then show whether the key and model work. */
+  async function testConnection(button) {
+    const out = button.parentElement.querySelector('.ai-diag-result') || button.closest('[data-state]').querySelector('.ai-diag-result');
+    button.disabled = true;
+    if (out) out.textContent = 'Testing…';
+    try {
+      const r = await post('/api/assistant/test-connection');
+      if (out) { out.textContent = r.message; out.className = `ai-diag-result tiny ${r.ok ? 'ok' : 'bad'}`; }
+      if (r.ok) { status = await assistantStatus(true); if (status.available) setTimeout(render, 1200); }
+    } catch (error) {
+      if (out) { out.textContent = error.message; out.className = 'ai-diag-result tiny bad'; }
+    } finally { button.disabled = false; }
+  }
 
   return {
     open,
