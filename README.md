@@ -198,13 +198,19 @@ The additions to `supabase/schema.sql` are idempotent and are applied by the exi
 
 ## Savant AI
 
-Savant AI is a Gemini-powered assistant available to signed-in users from the floating **Ask Savant AI** button and the **Savant AI** workspace page. It can answer general Savant questions and use a small server-side tool registry for approved listings and the signed-in user's own applications, requests, profile summary, and payment status. It never receives SQL access or private UPI/QR details. Complaint drafts require the user to review and explicitly submit them through Savant's existing complaint endpoint.
+Savant AI is a Gemini-powered assistant available to signed-in users from the floating **Ask Savant AI** button and the **Savant AI** workspace page. It can answer general Savant questions and use a small server-side tool registry for approved listings and the signed-in user's own applications, requests, profile summary, and payment status. It never receives SQL access or private UPI/QR details. Searches use only real schema fields; opportunities and service listings with a location column can be location-filtered, while tutors and competitions currently have no location column and are returned without a location filter with an explanatory note. Complaint drafts require the user to review and explicitly submit them through Savant's existing complaint endpoint.
 
 ### Configuration and migration
 
 - Use Node.js 20 or newer.
+- On Render, `AUTO_MIGRATE` defaults to `true`. On each server start, `src/db.js` runs the **entire** `supabase/schema.sql`; it does not run the migrations directory separately. The AI-specific DDL creates `ai_conversations`, `ai_messages`, and `ai_turns`, creates their indexes, and enables RLS on those three tables. It adds no user columns and rewrites no existing account data. The schema also contains the repository’s earlier idempotent database setup, so startup runs that full script as well. If schema execution fails, `server.js` logs the failure and still starts the web server; check Render logs to confirm migration success. Set `AUTO_MIGRATE=false` to disable startup migration. The same AI SQL is in `supabase/migrations/20261120_savant_ai.sql` for manual/staged review. Back up and test on a disposable/staging database before production.
 - Set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` to a private Google AI Studio API key, and `AI_MODEL` to an available Gemini model name in local `.env` and Render environment settings. Never add the key to browser configuration or commit it.
-- Apply the additive migration in `supabase/migrations/20261120_savant_ai.sql` to PostgreSQL. The normal startup migration also applies the idempotent schema in `supabase/schema.sql` when `AUTO_MIGRATE=true`. Back up the database and apply/test the migration in a staging or disposable database before production.
+undefined
 - Install dependencies with `npm install`, then start with `npm run dev`. The assistant requires a signed-in account and an authenticated server session.
 
 Profile Settings also contains a **Private UPI payment details** card for saving a UPI ID and uploading, previewing, or removing a QR image. The payer can view those details only for an accepted arrangement; they are not sent to Savant AI.
+
+
+### Render startup database effects
+
+A Render deployment that leaves `AUTO_MIGRATE` unset/true will run the full schema when the service starts. In addition to the three AI tables, this script contains an existing payments backfill: it can insert arrangements for previously accepted gig proposals, product enquiries, and tutoring requests that do not already have one, and add the corresponding initial “Awaiting Payment” event. These inserts use unique-conflict/NOT-EXISTS guards and are repeatable. This branch also fixes a literal escaped newline before that existing SQL comment; without the fix the PostgreSQL script can fail to parse before applying the schema. Therefore a first successful startup after deployment may apply any earlier schema statements that were still pending as well as the AI additions. Review the full `supabase/schema.sql` and test the Render startup behavior against staging before enabling it in production.

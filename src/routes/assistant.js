@@ -55,9 +55,14 @@ router.get('/conversations/:id/messages',asyncRoute(async(req,res)=>{
 router.patch('/conversations/:id/messages/:messageId/action',asyncRoute(async(req,res)=>{
   validId(req.params.id);
   if(!/^\d{1,20}$/.test(String(req.params.messageId)))throw new HttpError(400,'Invalid message ID.');
-  await ownedConversation(req.params.id,req.user.id);
-  const q=await pool.query("update public.ai_messages set metadata=metadata-'pendingAction' where id=$1 and conversation_id=$2 and role='assistant' and metadata ? 'pendingAction' returning id",[req.params.messageId,req.params.id]);
-  if(!q.rowCount)throw new HttpError(404,'Complaint draft not found.');
+  if(!req.body||req.body.dismissPendingAction!==true)throw new HttpError(400,'Confirm that you want to cancel this draft.');
+  await withTransaction(async client=>{
+    await ownedConversation(req.params.id,req.user.id,client);
+    const q=await client.query("update public.ai_messages set metadata=metadata-'pendingAction' where id=$1 and conversation_id=$2 and role='assistant' and metadata ? 'pendingAction' returning id",[req.params.messageId,req.params.id]);
+    if(!q.rowCount)throw new HttpError(404,'Complaint draft not found.');
+    // Clear the idempotent turn response as well, so a replay cannot restore a cancelled action.
+    await client.query("update public.ai_turns set result=jsonb_set(result-'pendingAction','{message,metadata}',coalesce(result#>'{message,metadata}','{}'::jsonb)-'pendingAction',true),updated_at=now() where conversation_id=$1 and result#>>'{message,id}'=$2",[req.params.id,req.params.messageId]);
+  });
   res.json({ok:true});
 }));
 router.delete('/conversations/:id',asyncRoute(async(req,res)=>{

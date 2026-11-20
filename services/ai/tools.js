@@ -7,7 +7,7 @@ const CATEGORIES = ['Payment','User behavior','Listing or request','Account','Te
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const declarations = [
   { name:'search_opportunities', description:'Search real, currently open Savant opportunities and competitions. Return only listed facts.', parametersJsonSchema:{type:'object',properties:{query:{type:'string',description:'Short keyword or field of interest, up to 80 characters.'},kind:{type:'string',enum:['all','opportunities','competitions']},location:{type:'string',description:'Optional location filter.'}},required:['query'],additionalProperties:false}},
-  { name:'search_services', description:'Search real open Savant gigs, available Bazaar items, and tutoring services.', parametersJsonSchema:{type:'object',properties:{query:{type:'string',description:'Short keyword or subject, up to 80 characters.'},kind:{type:'string',enum:['all','gigs','products','tutors']},location:{type:'string',description:'Optional city or location filter.'}},required:['query'],additionalProperties:false}},
+  { name:'search_services', description:'Search real open Savant gigs, available Bazaar items, and tutoring services. Tutor records have no location field; never treat mode as location.', parametersJsonSchema:{type:'object',properties:{query:{type:'string',description:'Short keyword or subject, up to 80 characters.'},kind:{type:'string',enum:['all','gigs','products','tutors']},location:{type:'string',description:'Optional city/location filter for gigs and products. Tutors have no location field, so a tutor location filter cannot be applied.'}},required:['query'],additionalProperties:false}},
   { name:'get_my_applications', description:'Read only the authenticated user’s own opportunity and competition applications and statuses.', parametersJsonSchema:{type:'object',properties:{},additionalProperties:false}},
   { name:'get_my_requests', description:'Read only the authenticated user’s own gig proposals, product enquiries, and tutoring requests and statuses.', parametersJsonSchema:{type:'object',properties:{},additionalProperties:false}},
   { name:'get_my_profile_summary', description:'Read a minimal summary of the authenticated user’s own profile when they ask for profile-specific help.', parametersJsonSchema:{type:'object',properties:{},additionalProperties:false}},
@@ -49,16 +49,17 @@ async function executeTool(name, args, userId) {
   validateArgs(name,args);
   if(name==='search_opportunities') {
     const q='%'+bounded(args.query,80)+'%', location='%'+bounded(args.location||'',60)+'%';
-    const items=[];
+    const items=[],notes=[];
     if(!args.kind||args.kind==='all'||args.kind==='opportunities') {
       const r=await pool.query("select id,title,organization,type,location,stipend,deadline,description from public.opportunities where status='Approved' and deadline>=current_date and concat_ws(' ',title,organization,type,location,description) ilike $1 and location ilike $2 order by deadline limit 5",[q,location]);
       items.push(...r.rows.map(x=>({kind:'opportunity',...safeRecord(x,['id','title','organization','type','location','stipend','deadline','description'])})));
     }
     if(!args.kind||args.kind==='all'||args.kind==='competitions') {
-      const r=await pool.query("select id,title,organizer,category,prize,deadline,mode,description from public.competitions where status='Approved' and deadline>=current_date and concat_ws(' ',title,organizer,category,description) ilike $1 and (coalesce($2,'')='' or concat_ws(' ',mode) ilike $2) order by deadline limit 5",[q, bounded(args.location||'',60)?'%'+bounded(args.location,60)+'%':'']);
+      const r=await pool.query("select id,title,organizer,category,prize,deadline,mode,description from public.competitions where status='Approved' and deadline>=current_date and concat_ws(' ',title,organizer,category,description) ilike $1 order by deadline limit 5",[q]);
+      if(bounded(args.location||'',60))notes.push('Competitions do not store a location, so the location filter was not applied to competitions.');
       items.push(...r.rows.map(x=>({kind:'competition',...safeRecord(x,['id','title','organizer','category','prize','deadline','mode','description'])})));
     }
-    return {source:'Savant database',items:items.slice(0,8)};
+    return {source:'Savant database',items:items.slice(0,8),notes};
   }
   if(name==='search_services') {
     const q='%'+bounded(args.query,80)+'%', loc=bounded(args.location||'',60)?'%'+bounded(args.location,60)+'%':'%';
@@ -72,10 +73,12 @@ async function executeTool(name, args, userId) {
       items.push(...r.rows.map(x=>({kind:'product',...safeRecord(x,['id','title','category','price','city','condition','description'])})));
     }
     if(!args.kind||args.kind==='all'||args.kind==='tutors') {
-      const r=await pool.query("select id,name,subject,level,rate,mode,availability from public.tutors where concat_ws(' ',name,subject,level,mode,availability) ilike $1 and (coalesce($2,'')='' or mode ilike $2) order by created_at desc limit 4",[q,bounded(args.location||'',60)]);
+      const r=await pool.query("select id,name,subject,level,rate,mode,availability from public.tutors where concat_ws(' ',name,subject,level,mode,availability) ilike $1 order by created_at desc limit 4",[q]);
       items.push(...r.rows.map(x=>({kind:'tutor',...safeRecord(x,['id','name','subject','level','rate','mode','availability'])})));
     }
-    return {source:'Savant database',items:items.slice(0,10)};
+    const notes=bounded(args.location||'',60)&&(!args.kind||args.kind==='all'||args.kind==='tutors')
+      ? ['Tutors do not have a location field, so the location filter was not applied to tutor results.'] : [];
+    return {source:'Savant database',items:items.slice(0,10),notes};
   }
   if(name==='get_my_applications') {
     const r=await pool.query("select 'opportunity' as kind,o.title as listing,o.organization as provider,r.status,r.created_at from public.proposals r join public.opportunities o on o.id=r.target_id where r.user_id=$1 and r.target_kind='opportunities' union all select 'competition',c.title,c.organizer,r.status,r.created_at from public.proposals r join public.competitions c on c.id=r.target_id where r.user_id=$1 and r.target_kind='competitions' order by created_at desc limit 30",[userId]);
@@ -125,7 +128,7 @@ const SYSTEM_INSTRUCTION = [
   'A prepare_complaint result is only a draft. Explain that the user must review the summary and press the explicit Submit complaint button. Never say it has been filed.',
   'Payment statuses are user-reported and not bank verified. Only Savant payment recipient confirmation is available through the existing workflow; the assistant itself never marks a payment received.',
   'Private UPI IDs and QR codes stay on Savant. Do not ask users to send them into chat; direct them to the Payments & Support page.',
-  'Savant pages include Dashboard, Inbox, Messages, Gigs, Bazaar, Tutors, Opportunities, Competitions, Startups, Commons, Money Matters, Profile & Security, and Payments & Support.'
+  'Savant pages include Dashboard, Inbox, Messages, Gigs, Bazaar, Tutors, Opportunities, Competitions, Startups, Commons, Money Matters, Profile & Security, and Payments & Support. If a tool result includes notes that a location filter was not available, tell the user clearly.'
 ].join(' ');
 
 module.exports={declarations,executeTool,ToolRegistryError,SYSTEM_INSTRUCTION,validateArgs};
