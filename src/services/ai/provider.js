@@ -89,7 +89,15 @@ async function testConnection() {
     const provider = getProvider();
     if (!provider.ping) return { ok: true, code: 'ok', message: 'Provider loaded.' };
     await provider.ping();
-    return { ok: true, code: 'ok', message: `Gemini answered using model ${st.model}.` };
+    // A bare "hello" can work while real requests fail, so also send one shaped like a
+    // chat turn: system instructions plus the assistant's tool declarations.
+    const tools = require('./tools');
+    await provider.generate({
+      system: 'You are a connection test. Reply with the single word OK. Do not call any tools.',
+      history: [{ role: 'user', content: 'Connection test: reply OK.' }],
+      tools: tools.declarations(), runTool: async () => ({ ok: true }), maxSteps: 1
+    });
+    return { ok: true, code: 'ok', message: `Gemini answered a full assistant request using model ${st.model}.` };
   } catch (error) {
     const hints = {
       auth: 'Gemini rejected the API key. Check GEMINI_API_KEY (no quotes, no spaces) and that the key is enabled for the Gemini API in Google AI Studio.',
@@ -99,7 +107,9 @@ async function testConnection() {
       unavailable: 'Gemini could not be reached or returned a server error. Try again in a minute.',
       bad_response: 'Gemini answered, but not in the expected format. Check AI_MODEL is a text model.'
     };
-    return { ok: false, code: error.code || 'unavailable', message: hints[error.code] || hints.unavailable };
+    const d = error.detail;
+    const tech = d ? ` Technical detail: ${d.status ? `HTTP ${d.status}, ` : ''}${d.error}${d.detail ? `: ${d.detail}` : ''}` : '';
+    return { ok: false, code: error.code || 'unavailable', message: (hints[error.code] || hints.unavailable) + tech };
   }
 }
 
