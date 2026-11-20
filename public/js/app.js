@@ -28,6 +28,8 @@ import { renderAdmin } from './pages/admin.js';
 import { renderPayments } from './pages/payments.js';
 import { renderMessages } from './pages/messages.js';
 import { renderUser } from './pages/user.js';
+import { renderAssistant } from './pages/assistant.js';
+import { mountAssistantWidget } from './assistant-widget.js';
 
 /* --------------------------------- Routes --------------------------------- */
 /** Routes that are not listing modules but still carry a module colour. */
@@ -39,6 +41,7 @@ const NAV = [
   { route: 'inbox', label: 'Inbox', icon: 'inbox', badge: 'inbox', desc: 'Requests you sent and received. Accept, decline, complete.' },
   { route: 'messages', label: 'Messages', short: 'Chats', icon: 'message', badge: 'messages', desc: 'Direct messages and friends.' },
   { route: 'saved', label: 'Saved', icon: 'bookmark', desc: 'Listings you bookmarked for later.' },
+  { route: 'assistant', label: 'Savant AI', short: 'AI', icon: 'sparkles', desc: 'Ask about Savant, opportunities and what to do next.' },
   { section: 'Earn & grow' },
   ...Object.entries(modules).map(([kind, m]) => ({ route: m.route, label: m.title, icon: m.icon, kind, desc: m.description })),
   { route: 'commons', label: 'The Commons', icon: 'message', kind: 'posts', desc: 'Questions, advice and discussion from your campus.' },
@@ -53,6 +56,7 @@ const PAGES = {
   dashboard: renderDashboard,
   inbox: renderInbox,
   saved: renderSaved,
+  assistant: renderAssistant,
   commons: renderCommons,
   money: renderMoney,
   profile: renderProfile,
@@ -110,6 +114,7 @@ function renderShell() {
   renderDock($('#dock-host'), { nav: visibleNav(), user: u, avatarHtml: avatar(u.name, u.avatarUrl, 'sm') });
   setBadgeSource(() => state.badges);
   renderNav();
+  mountAssistantWidget();
 }
 
 const visibleNav = () => NAV.filter(n => !n.admin || (state.user && state.user.role === 'admin'));
@@ -354,7 +359,7 @@ function enterApp(user, previousLoginAt, isNew) {
   state.user = user;
   window.__svUserId = user.id;
   stopAuthScene();
-  if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/dashboard');
+  if (!location.hash || location.hash === '#/') history.replaceState(null, '', location.pathname === '/assistant' ? '#/assistant' : '#/dashboard');
   renderShell();
   renderRoute();
   startBadgePolling();

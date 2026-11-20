@@ -437,7 +437,8 @@ create table if not exists public.complaint_notifications (
   last_error text,
   updated_at timestamptz not null default now()
 );
-\n-- Backfill active accepted peer-to-peer requests without duplicating existing arrangements.
+
+-- Backfill active accepted peer-to-peer requests without duplicating existing arrangements.
 insert into public.payment_arrangements(request_source,request_id,kind,payer_id,payee_id)
 select 'proposals',r.id,'gigs',r.user_id,g.owner_id from public.proposals r join public.gigs g on g.id=r.target_id
 where r.status='Accepted' and r.target_kind='gigs' and r.user_id<>g.owner_id

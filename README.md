@@ -220,3 +220,17 @@ They sign in like anyone else: `firstname.lastname@savant.example` with the pass
 | 5:30 | Extra features | Profiles with ratings from the community, accept a request → chat opens, friends, @username messages. |
 | 6:30 | Code quality | Folder structure (`src/routes`, `public/js/core`), shared validation, comments, `npm test`. |
 | 7:00 | Q&A | |
+
+## Savant AI
+
+Savant AI is a Gemini-powered, read-only assistant for signed-in users. It is available through the floating **Ask Savant AI** button and the **Savant AI** workspace page. It can discuss Savant navigation, student opportunities, competitions, tutors, study strategies, productivity and student life. In presentation mode it does not have live access to private listings or account records and cannot submit complaints, initiate payments, or change account data. It must be transparent when it cannot verify current or account-specific information.
+
+### Configuration and presentation mode
+
+- Use Node.js 20 or newer.
+- Configure `AI_PROVIDER=gemini`, `GEMINI_API_KEY`, and `AI_MODEL` in the server environment (Render service environment or local `.env`). Keep the API key server-side; never put it in browser code or commit it.
+- The assistant requires an authenticated Savant account and uses the existing PostgreSQL-backed Express session store. Conversation messages are stored in that user's current session, not in new AI tables. They are therefore temporary and may be cleared when the session expires or is destroyed.
+- This presentation mode does not require `ai_conversations`, `ai_messages`, or `ai_turns`, and does not add AI schema changes to `supabase/schema.sql`.
+- The assistant is intentionally read-only in this mode. It does not query private account data or execute AI tool calls.
+
+Render's existing `AUTO_MIGRATE` setting still controls the application's full schema startup behavior. This Savant AI presentation mode adds no AI migration, but it does not disable or change the application's other existing schema operations. Review the full schema before changing the deployment configuration.
