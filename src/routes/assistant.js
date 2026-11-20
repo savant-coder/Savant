@@ -11,8 +11,8 @@ const sendLimiter = rateLimit({
   message: 'Savant AI is getting a lot of requests from your account. Try again in a few minutes.'
 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const MAX_CONVERSATIONS = 20;
-const MAX_MESSAGES = 50;
+const MAX_CONVERSATIONS = 5;
+const MAX_MESSAGES = 30;
 const MAX_HISTORY = 12;
 
 function safeText(value) {
