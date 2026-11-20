@@ -215,7 +215,8 @@ router.patch('/requests/:source/:id', asyncRoute(async (req, res) => {
     if (['gigs','products','tutors'].includes(request.kind)) {
       const payment = await client.query(
         'insert into public.payment_arrangements(request_source,request_id,kind,payer_id,payee_id) values($1,$2,$3,$4,$5) on conflict(request_source,request_id) do nothing returning id',
-        [source,id,request.kind,request.user_id,request.owner_id]
+        // Gigs: the poster hires and pays the applicant. Bazaar and tutoring: the requester pays the owner.
+        request.kind === 'gigs' ? [source, id, request.kind, request.owner_id, request.user_id] : [source, id, request.kind, request.user_id, request.owner_id]
       );
       if (payment.rowCount) await client.query('insert into public.payment_status_events(arrangement_id,actor_id,to_status) values($1,$2,$3)', [payment.rows[0].id, request.owner_id, 'Awaiting Payment']);
     }
@@ -331,4 +332,5 @@ router.patch('/admin/:kind/:id', requireAdmin, asyncRoute(async (req, res) => {
   res.json({ ok: true, status });
 }));
 
+router.inboxSql = inboxSql;
 module.exports = router;

@@ -53,7 +53,7 @@ export async function renderDashboard({ el }) {
     <section class="welcome">
       <div>
         <span class="eyebrow"><span class="dot"></span>${esc(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }))}</span>
-        <h1 style="margin-top:14px">${isNew ? 'Welcome' : greeting()}, ${esc(u.name.split(' ')[0])}.</h1>
+        <h1 class="hello" style="margin-top:14px"><span class="hello-greet">${isNew ? 'Welcome' : greeting()},</span> <span class="hello-name">${esc(u.name.split(' ')[0])}.</span></h1>
       </div>
       <div class="hero-side">
         <p>${isNew ? 'Your email is verified. Add a photo and a short bio so people know who they are talking to.' : esc(todayLine(s, budget, spentPct))}</p>

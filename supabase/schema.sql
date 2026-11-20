@@ -439,8 +439,9 @@ create table if not exists public.complaint_notifications (
 );
 
 -- Backfill active accepted peer-to-peer requests without duplicating existing arrangements.
+-- Gigs: the poster (owner) hires the applicant and pays them, so the poster is the payer.
 insert into public.payment_arrangements(request_source,request_id,kind,payer_id,payee_id)
-select 'proposals',r.id,'gigs',r.user_id,g.owner_id from public.proposals r join public.gigs g on g.id=r.target_id
+select 'proposals',r.id,'gigs',g.owner_id,r.user_id from public.proposals r join public.gigs g on g.id=r.target_id
 where r.status='Accepted' and r.target_kind='gigs' and r.user_id<>g.owner_id
 on conflict(request_source,request_id) do nothing;
 insert into public.payment_arrangements(request_source,request_id,kind,payer_id,payee_id)
@@ -461,3 +462,134 @@ alter table public.complaint_attachments enable row level security;
 alter table public.complaint_notifications enable row level security;
 
 insert into public.payment_status_events(arrangement_id,actor_id,to_status,created_at) select a.id,a.payee_id,'Awaiting Payment',a.created_at from public.payment_arrangements a where not exists(select 1 from public.payment_status_events e where e.arrangement_id=a.id);
+
+-- ---------------------------------------------------------------------------
+-- Help & Redressal (same as supabase/migrations/20261121_redressal.sql)
+-- ---------------------------------------------------------------------------
+-- Help & Redressal: a reply thread on each complaint, urgency, escalation and feedback.
+-- Additive and idempotent: safe to run more than once, drops nothing.
+alter table public.complaints add column if not exists urgency text not null default 'Normal';
+do $$ begin
+  alter table public.complaints add constraint complaints_urgency_chk check (urgency in ('Low','Normal','High','Urgent'));
+exception when duplicate_object then null; end $$;
+alter table public.complaints add column if not exists escalations integer not null default 0;
+alter table public.complaints add column if not exists satisfaction smallint;
+do $$ begin
+  alter table public.complaints add constraint complaints_satisfaction_chk check (satisfaction is null or satisfaction between 1 and 5);
+exception when duplicate_object then null; end $$;
+alter table public.complaints add column if not exists feedback text not null default '';
+
+create table if not exists public.complaint_messages (
+  id bigint generated always as identity primary key,
+  complaint_id uuid not null references public.complaints(id) on delete cascade,
+  author_id uuid references public.users(id) on delete set null,
+  is_staff boolean not null default false,
+  body text not null check (char_length(body) between 1 and 2000),
+  created_at timestamptz not null default now()
+);
+create index if not exists complaint_messages_idx on public.complaint_messages(complaint_id, created_at);
+alter table public.complaint_messages enable row level security;
+
+-- Fix: earlier code recorded gig payments the wrong way round (applicant as payer).
+-- Swap them back while nothing has been reported yet; later states are left for review.
+update public.payment_arrangements a set payer_id=a.payee_id, payee_id=a.payer_id, updated_at=now()
+from public.proposals r join public.gigs g on g.id=r.target_id
+where a.kind='gigs' and a.request_source='proposals' and a.request_id=r.id
+  and a.payer_id=r.user_id and a.payee_id=g.owner_id and a.status='Awaiting Payment';
+
+-- ---------------------------------------------------------------------------
+-- Savant AI (same as supabase/migrations/20261120_savant_ai.sql)
+-- ---------------------------------------------------------------------------
+-- Savant AI: conversations, messages and actions that wait for the user's confirmation.
+-- Additive and idempotent: safe to run more than once, drops nothing.
+create table if not exists public.ai_conversations (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  title text not null default 'New conversation' check (char_length(title) between 1 and 120),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists ai_conversations_user_idx on public.ai_conversations(user_id, updated_at desc);
+
+create table if not exists public.ai_messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.ai_conversations(id) on delete cascade,
+  role text not null check (role in ('user','assistant')),
+  content text not null check (char_length(content) between 1 and 8000),
+  metadata jsonb not null default '{}'::jsonb,
+  client_id text check (client_id is null or char_length(client_id) between 8 and 80),
+  created_at timestamptz not null default now()
+);
+create index if not exists ai_messages_conversation_idx on public.ai_messages(conversation_id, created_at);
+-- Lets the browser retry a send without triggering a second model request.
+create unique index if not exists ai_messages_client_idx on public.ai_messages(conversation_id, client_id) where client_id is not null;
+
+-- Anything that creates a record (for now: complaints) is drafted here by the
+-- assistant and only executed when the user presses Confirm.
+create table if not exists public.ai_pending_actions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  conversation_id uuid not null references public.ai_conversations(id) on delete cascade,
+  kind text not null check (kind in ('complaint')),
+  payload jsonb not null,
+  status text not null default 'pending' check (status in ('pending','confirmed','cancelled','failed','expired')),
+  result jsonb,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default now() + interval '30 minutes',
+  decided_at timestamptz
+);
+create index if not exists ai_pending_actions_user_idx on public.ai_pending_actions(user_id, created_at desc);
+
+alter table public.ai_conversations enable row level security;
+alter table public.ai_messages enable row level security;
+alter table public.ai_pending_actions enable row level security;
+
+-- ---------------------------------------------------------------------------
+-- Razorpay payments with escrow (same as supabase/migrations/20261121_razorpay_escrow.sql)
+-- ---------------------------------------------------------------------------
+-- Razorpay payments with escrow. Additive and idempotent: drops nothing.
+-- Payout destination: a Razorpay Route linked account (acc_...) set by an admin after KYC.
+alter table public.payment_profiles add column if not exists razorpay_account_id text;
+do $$ begin
+  alter table public.payment_profiles add constraint payment_profiles_rzp_account_chk check (razorpay_account_id is null or razorpay_account_id ~ '^acc_[A-Za-z0-9]{8,24}$');
+exception when duplicate_object then null; end $$;
+
+create table if not exists public.gateway_payments (
+  id uuid primary key default gen_random_uuid(),
+  arrangement_id uuid references public.payment_arrangements(id) on delete set null,
+  payer_id uuid references public.users(id) on delete set null,
+  payee_id uuid references public.users(id) on delete set null,
+  amount_paise integer not null check (amount_paise between 100 and 50000000),
+  payout_paise integer not null check (payout_paise >= 0),
+  currency text not null default 'INR' check (currency = 'INR'),
+  razorpay_order_id text not null unique,
+  razorpay_payment_id text unique,
+  -- created: order made, not paid | held: paid, in escrow | released: sent to the payee's linked account
+  -- release_pending: released by the payer, waiting for a manual payout by an admin | paid_out: admin paid manually
+  -- refunded: returned to the payer | failed: payment failed
+  status text not null default 'created' check (status in ('created','held','released','release_pending','paid_out','refunded','failed')),
+  escrow boolean not null default true,
+  transfer_id text,
+  transfer_on_hold boolean,
+  last_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  captured_at timestamptz,
+  released_at timestamptz,
+  refunded_at timestamptz
+);
+create index if not exists gateway_payments_arrangement_idx on public.gateway_payments(arrangement_id, created_at desc);
+create index if not exists gateway_payments_status_idx on public.gateway_payments(status, created_at desc);
+-- At most one successful payment per arrangement.
+create unique index if not exists gateway_payments_one_paid_idx on public.gateway_payments(arrangement_id)
+  where status in ('held','released','release_pending','paid_out');
+
+-- Webhook deliveries already processed (Razorpay retries deliveries).
+create table if not exists public.razorpay_events (
+  event_id text primary key,
+  event text not null,
+  received_at timestamptz not null default now()
+);
+
+alter table public.gateway_payments enable row level security;
+alter table public.razorpay_events enable row level security;
