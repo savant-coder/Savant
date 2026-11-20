@@ -1676,8 +1676,8 @@ html.atlas-open { overflow: hidden; }
 
 /* Phone tab bar (the dock moves to the bottom) */
 .tabbar { display: none; }
-/* Narrow or very short windows: the dock becomes a bottom tab bar (everything else lives in Atlas) */
-@media (max-width: 900px), (max-height: 660px) {
+/* Narrow windows (phones, small tablets): the dock becomes a bottom tab bar (everything else lives in Atlas) */
+@media (max-width: 900px) {
   .dock { display: none; }
   .shell.has-dock .main { margin-left: 0; padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
   .tabbar {
@@ -1919,3 +1919,14 @@ body:has(.ai-page) .toasts { bottom: auto; top: 84px; }
 .ai-diag-result.bad { color: var(--danger); }
 
 .ai-err-detail { display: block; margin-top: 4px; font-family: var(--font-mono); font-size: 11px; opacity: .85; overflow-wrap: anywhere; }
+
+/* Short laptop windows: keep the left dock, but tighten its spacing and let the icons shrink
+   so all 18 destinations plus the logo, avatar and logout always fit on screen. */
+@media (min-width: 901px) and (max-height: 760px) {
+  .dock { --size: clamp(18px, calc((100dvh - 132px) / 21.5), 44px); gap: 3px; padding: 7px 6px; max-height: calc(100dvh - 12px); }
+  .dock-rail { gap: 1px; padding: 10px 0; }
+  .dock-sep { margin: 2px 0; }
+  .dock-foot { gap: 2px; padding-top: 5px; }
+  .dock-logo { width: calc(var(--size) + 4px); height: calc(var(--size) + 4px); }
+  .dock-logo-mark { font-size: 12px; }
+}
