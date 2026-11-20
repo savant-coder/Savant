@@ -10,6 +10,10 @@
  *   bg.setColors({ accent, highlight, ink, light })   recolour for a colour scheme
  *   bg.ready                                          resolves after the first frame
  *
+ * Interaction: shapes part around the cursor; press on one (on empty page
+ * space) to grab it, drag it around and throw it; clicking empty space sends
+ * a splash through the ripple; double-clicking drops a new random shape.
+ *
  * Performance: DPR capped at 1.5, the ripple runs at quarter resolution,
  * rendering pauses while the tab is hidden, and "reduce motion" draws a
  * single still frame without the ripple.
@@ -121,32 +125,55 @@ export async function createBackground(canvas) {
   scene.add(key, new THREE.AmbientLight(0xffffff, 0.35));
 
   /* ------------------------------ Shapes ------------------------------ */
+  // A mixed set: soft spheres, pills, rings and cylinders, plus faceted gems,
+  // a knot, cones, cubes and a thin hoop, so the field never looks repetitive.
   const geometries = [
     new THREE.SphereGeometry(0.62, 48, 32), new THREE.CapsuleGeometry(0.36, 0.9, 12, 32),
-    new THREE.TorusGeometry(0.5, 0.2, 24, 64), new THREE.SphereGeometry(0.42, 40, 28), new THREE.CylinderGeometry(0.42, 0.42, 0.42, 48, 1)
+    new THREE.TorusGeometry(0.5, 0.2, 24, 64), new THREE.SphereGeometry(0.42, 40, 28), new THREE.CylinderGeometry(0.42, 0.42, 0.42, 48, 1),
+    new THREE.IcosahedronGeometry(0.55, 0), new THREE.TorusKnotGeometry(0.36, 0.12, 120, 16), new THREE.OctahedronGeometry(0.55, 0),
+    new THREE.ConeGeometry(0.42, 0.85, 40, 1), new THREE.BoxGeometry(0.66, 0.66, 0.66), new THREE.TorusGeometry(0.55, 0.06, 16, 80),
+    new THREE.DodecahedronGeometry(0.5, 0)
   ];
-  const radii = [0.62, 0.8, 0.7, 0.42, 0.52];
-  const makeMat = (hex, chrome) => new THREE.MeshPhysicalMaterial({ color: hex, roughness: chrome ? 0.1 : 0.22, metalness: chrome ? 1 : 0.02, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.15 });
+  const radii = [0.62, 0.8, 0.7, 0.42, 0.52, 0.55, 0.55, 0.55, 0.55, 0.57, 0.6, 0.5];
+  const faceted = new Set([5, 7, 11]);
+  const makeMat = (hex, chrome, extra = {}) => new THREE.MeshPhysicalMaterial({ color: hex, roughness: chrome ? 0.1 : 0.22, metalness: chrome ? 1 : 0.02, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.15, ...extra });
   const materials = PALETTES.light.shapes.map((hex, i) => makeMat(hex, i === 4));
+  // Extra finishes: a pearly iridescent light, and flat-shaded gems in the accent and highlight.
+  materials.push(
+    makeMat('#ffffff', false, { iridescence: 1, iridescenceIOR: 1.4, roughness: 0.15 }),
+    makeMat('#1a2ffb', false, { flatShading: true, roughness: 0.18 }),
+    makeMat('#c1ff00', false, { flatShading: true, roughness: 0.2 })
+  );
   const group = new THREE.Group();
   scene.add(group);
-  const count = innerWidth < 700 ? 14 : 22;
+  const count = innerWidth < 700 ? 18 : 34;
+  const MAX_BODIES = innerWidth < 700 ? 26 : 48;
   const bodies = [];
-  for (let i = 0; i < count; i += 1) {
-    const g = i % geometries.length;
-    const mesh = new THREE.Mesh(geometries[g], materials[(i * 5 + 1) % materials.length]);
+  const pickMaterial = (g, i) => (faceted.has(g) ? materials[9 + (i % 2)] : materials[(i * 5 + 1) % materials.length]);
+  /** Add one shape. With `at`, it appears there (double-click); otherwise at a random anchor. */
+  const addBody = (i, at = null) => {
+    const g = at ? Math.floor(Math.random() * geometries.length) : i % geometries.length;
+    const mesh = new THREE.Mesh(geometries[g], pickMaterial(g, i));
     const s = 0.55 + Math.random() * 0.5;
-    mesh.scale.setScalar(s);
+    mesh.scale.setScalar(at ? 0.01 : s);
     mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
     group.add(mesh);
     // Each shape drifts around its own anchor (spread over the whole view) on a slow Lissajous path.
     const anchor = new THREE.Vector3((Math.random() * 2 - 1) * 0.9, (Math.random() * 2 - 1) * 0.85, -1.5 - Math.random() * 4.5);
-    bodies.push({
-      mesh, r: radii[g] * s, v: new THREE.Vector3(), anchor,
+    const body = {
+      mesh, r: radii[g] * s, size: s, grow: at ? 0 : 1, v: new THREE.Vector3(), anchor, spawned: Boolean(at),
       fx: 0.03 + Math.random() * 0.05, fy: 0.025 + Math.random() * 0.05, px: Math.random() * 6.28, py: Math.random() * 6.28,
       spin: new THREE.Vector3((Math.random() - 0.5) * 0.008, (Math.random() - 0.5) * 0.008, (Math.random() - 0.5) * 0.008)
-    });
-  }
+    };
+    if (at) {
+      anchor.z = -1.2 - Math.random() * 1.5;
+      mesh.position.set(at.x, at.y, anchor.z);
+      body.v.set((Math.random() - 0.5) * 2, 2 + Math.random() * 2, 0);
+    }
+    bodies.push(body);
+    return body;
+  };
+  for (let i = 0; i < count; i += 1) addBody(i);
 
   /* ------------------------------ Ribbons ----------------------------- */
   const ribbons = PALETTES.light.ribbons.map((hex, r) => {
@@ -254,6 +281,81 @@ export async function createBackground(canvas) {
   addEventListener('pointermove', onMove, { passive: true });
   document.addEventListener('pointerleave', () => { pointerActive = false; });
 
+  /* Grab, throw, splash and spawn. Only on empty page space, never on controls or text. */
+  const BUSY = 'a, button, input, textarea, select, label, summary, [contenteditable], [role="button"], .card, .play-card, .modal, .modal-backdrop, .dock, .tabbar, .ai-widget, .atlas, .topbar, form, table, .list-item, .chip, .toast, p, h1, h2, h3, h4, li, img, video, canvas:not(#bg3d)';
+  const emptySpace = target => !(target instanceof Element) || !target.closest(BUSY);
+  const ndc = new THREE.Vector2();
+  const hitBody = e => {
+    ndc.set((e.clientX / w) * 2 - 1, -(e.clientY / h) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(bodies.map(b => b.mesh), false);
+    return hits.length ? bodies.find(b => b.mesh === hits[0].object) : null;
+  };
+  let grabbed = null, splash = 0, splashUv = new THREE.Vector2(-1, -1), lastGrab = new THREE.Vector3(), grabVel = new THREE.Vector3();
+  const grabPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  const grabPoint = new THREE.Vector3();
+  const pointToWorld = (e, z, out) => {
+    ndc.set((e.clientX / w) * 2 - 1, -(e.clientY / h) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    grabPlane.constant = -(z + group.position.z);
+    if (!raycaster.ray.intersectPlane(grabPlane, out)) return null;
+    return out.sub(group.position);
+  };
+  let hoverRaf = 0;
+  addEventListener('pointermove', e => {
+    if (grabbed) { pointToWorld(e, grabbed.mesh.position.z, grabPoint); return; }
+    if (hoverRaf || e.pointerType === 'touch') return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      document.documentElement.classList.toggle('bg-can-grab', emptySpace(e.target) && Boolean(hitBody(e)));
+    });
+  }, { passive: true });
+  addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !emptySpace(e.target) || reducedMotion()) return;
+    const b = hitBody(e);
+    if (!b) return;
+    grabbed = b;
+    pointToWorld(e, b.mesh.position.z, grabPoint);
+    lastGrab.copy(b.mesh.position);
+    document.documentElement.classList.add('bg-grabbing');
+    e.preventDefault();
+  });
+  const release = e => {
+    if (!grabbed) return;
+    const b = grabbed;
+    grabbed = null;
+    document.documentElement.classList.remove('bg-grabbing');
+    // Keep the throw: velocity from the last frames of the drag, capped.
+    b.v.copy(grabVel).clampLength(0, 14);
+    b.spin.set((Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.04);
+    // It settles where it was thrown instead of springing back.
+    const depthScale = (camera.position.z - b.anchor.z) / camera.position.z;
+    const land = b.mesh.position.clone().addScaledVector(b.v, 0.35);
+    b.anchor.x = Math.max(-0.95, Math.min(0.95, land.x / (halfW * depthScale)));
+    b.anchor.y = Math.max(-0.9, Math.min(0.9, land.y / (halfH * depthScale)));
+    if (e) { splashUv.set(e.clientX / w, 1 - e.clientY / h); splash = 0.55; }
+  };
+  addEventListener('pointerup', release);
+  addEventListener('pointercancel', release);
+  addEventListener('click', e => {
+    if (!emptySpace(e.target) || e.button !== 0) return;
+    splashUv.set(e.clientX / w, 1 - e.clientY / h);
+    splash = Math.max(splash, 0.7);
+  });
+  addEventListener('dblclick', e => {
+    if (!emptySpace(e.target) || reducedMotion()) return;
+    const at = pointToWorld(e, -2, new THREE.Vector3());
+    if (!at) return;
+    // Keep the field tidy: the oldest dropped-in shape makes room for the new one.
+    if (bodies.length >= MAX_BODIES) {
+      const old = bodies.findIndex(b => b.spawned && b !== grabbed);
+      if (old >= 0) { group.remove(bodies[old].mesh); bodies.splice(old, 1); } else return;
+    }
+    addBody(bodies.length, at);
+    splashUv.set(e.clientX / w, 1 - e.clientY / h);
+    splash = 1;
+  });
+
   /* ---------------------------- Simulation ---------------------------- */
   const tmp = new THREE.Vector3();
   const centre = new THREE.Vector3();
@@ -263,7 +365,16 @@ export async function createBackground(canvas) {
     raycaster.setFromCamera(pointer, camera);
     if (pointerActive && raycaster.ray.intersectPlane(plane, pointerWorld)) pointerWorld.sub(group.position);
     else pointerWorld.set(99, 99, 0);
+    if (grabbed) {
+      // Follow the pointer tightly and remember the motion for the throw.
+      tmp.subVectors(grabPoint, grabbed.mesh.position);
+      grabbed.v.copy(tmp).multiplyScalar(18);
+      grabVel.subVectors(grabbed.mesh.position, lastGrab).divideScalar(Math.max(dt, 1 / 120));
+      lastGrab.copy(grabbed.mesh.position);
+    }
     for (const b of bodies) {
+      if (b.grow < 1) { b.grow = Math.min(1, b.grow + dt * 2.2); const k = 1 - Math.pow(1 - b.grow, 3); b.mesh.scale.setScalar(Math.max(0.01, b.size * k)); }
+      if (b === grabbed) continue;
       // Where this shape wants to be right now (the view's half-size scales with depth).
       const depthScale = (camera.position.z - b.anchor.z) / camera.position.z;
       const tx = (b.anchor.x + Math.sin(simTime * b.fx + b.px) * 0.32) * halfW * depthScale;
@@ -289,7 +400,8 @@ export async function createBackground(canvas) {
       }
     }
     for (const b of bodies) {
-      b.v.multiplyScalar(Math.pow(0.2, dt));
+      b.v.multiplyScalar(Math.pow(b === grabbed ? 0.6 : 0.2, dt));
+      b.spin.multiplyScalar(Math.pow(0.5, dt)).clampLength(0.002, 1);
       b.mesh.position.addScaledVector(b.v, dt);
       b.mesh.rotation.x += b.spin.x + b.v.y * dt * 0.6;
       b.mesh.rotation.y += b.spin.y + b.v.x * dt * 0.6;
@@ -304,8 +416,15 @@ export async function createBackground(canvas) {
     speed = Math.min(1, speed * 0.85 + moved * 18);
     lastUv.copy(pointerUv);
     simMat.uniforms.uState.value = simA.texture;
-    simMat.uniforms.uPointer.value.copy(pointerUv);
-    simMat.uniforms.uForce.value = pointerActive ? speed * 0.22 : 0;
+    if (splash > 0.02) {
+      // A click or throw sends one strong drop through the water.
+      simMat.uniforms.uPointer.value.copy(splashUv);
+      simMat.uniforms.uForce.value = splash;
+      splash *= 0.55;
+    } else {
+      simMat.uniforms.uPointer.value.copy(pointerUv);
+      simMat.uniforms.uForce.value = pointerActive ? speed * 0.22 : 0;
+    }
     quad.material = simMat;
     renderer.setRenderTarget(simB);
     renderer.render(postScene, postCam);
@@ -356,10 +475,12 @@ export async function createBackground(canvas) {
   return {
     ready,
     setLayout() { /* shapes now roam the whole screen on every page */ },
+    /** Read-only numbers for checks and debugging. */
+    stats() { return { shapes: bodies.length, grabbing: Boolean(grabbed), ripple: rippleOn }; },
     /** Recolour for a colour scheme: mostly light shapes, the accent, ink, chrome and a highlight. */
     setColors({ accent, highlight, ink, light }) {
       const shapes = [light, light, accent, ink, '#c9ccd8', light, accent, highlight];
-      materials.forEach((m, i) => m.color.set(shapes[i]));
+      materials.forEach((m, i) => m.color.set(shapes[i] || [light, accent, highlight][i - 8] || light));
       [accent, ink, highlight].forEach((c, i) => ribbons[i] && ribbons[i].mesh.material.color.set(c));
       if (!running) render();
     }

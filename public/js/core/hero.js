@@ -15,6 +15,7 @@ export function initBackground() {
   const mounting = createBackground(canvas)
     .then(instance => {
       bg = instance;
+      window.__savantBackground = { stats: () => instance.stats() };
       bg.setLayout(pendingLayout);
       applySchemeColors();
       return bg.ready;
