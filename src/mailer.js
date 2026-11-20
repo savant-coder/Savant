@@ -87,11 +87,11 @@ async function sendViaSmtp(message) {
   throw lastError;
 }
 
-async function sendViaBrevo({ to, subject, text, html }) {
+async function sendViaBrevo({ to, subject, text, html, attachments }) {
   const response = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     headers: { 'api-key': config.mail.brevoApiKey, 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ sender: parseFrom(config.mail.from), to: [{ email: to }], subject, textContent: text, htmlContent: html }),
+    body: JSON.stringify({ sender: parseFrom(config.mail.from), to: [{ email: to }], subject, textContent: text, htmlContent: html, ...(attachments && attachments.length ? { attachment: attachments.map(file => ({ name: file.filename, content: Buffer.from(file.content).toString('base64') })) } : {}) }),
     signal: AbortSignal.timeout(SMTP_TIMEOUT_MS)
   });
   if (!response.ok) {
@@ -102,7 +102,7 @@ async function sendViaBrevo({ to, subject, text, html }) {
 }
 
 /** Send one email, trying each configured provider in turn. */
-async function sendMail({ to, subject, text, html }) {
+async function sendMail({ to, subject, text, html, attachments }) {
   const providers = [];
   if (config.mail.brevoApiKey) providers.push(['brevo', sendViaBrevo]);
   if (config.mail.smtpHost) providers.push(['smtp', sendViaSmtp]);
@@ -121,7 +121,7 @@ async function sendMail({ to, subject, text, html }) {
   const failures = [];
   for (const [mode, send] of providers) {
     try {
-      await send({ to, subject, text, html });
+      await send({ to, subject, text, html, attachments });
       return { delivered: true, mode };
     } catch (error) {
       const info = explain(error);
