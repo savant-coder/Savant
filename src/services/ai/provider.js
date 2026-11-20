@@ -26,6 +26,7 @@ const MESSAGES = {
   auth: 'Savant AI is temporarily unavailable. The team has been notified in the server logs.',
   model: 'Savant AI is temporarily unavailable because its model could not be reached.',
   rate_limited: 'Savant AI is getting a lot of questions right now. Please try again in a minute.',
+  overloaded: 'Gemini, the model behind Savant AI, is very busy right now. Please try again in a moment.',
   timeout: 'Savant AI took too long to answer. Please try again.',
   unavailable: 'Savant AI is temporarily unavailable. Please try again shortly.',
   bad_response: 'Savant AI could not produce a proper answer to that. Please rephrase and try again.',
@@ -46,7 +47,9 @@ function settings() {
     // "gemini", "google", "google-gemini" and similar all mean the Gemini Developer API.
     provider: /^(gemini|google)/.test(provider) ? 'gemini' : provider,
     apiKey: clean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || ''),
-    model: clean(process.env.AI_MODEL || process.env.GEMINI_MODEL || '').replace(/^models\//, '')
+    model: clean(process.env.AI_MODEL || process.env.GEMINI_MODEL || '').replace(/^models\//, ''),
+    // Optional: answers a message when the main model is overloaded (never used silently; it is logged).
+    fallbackModel: clean(process.env.AI_FALLBACK_MODEL || '').replace(/^models\//, '')
   };
 }
 
@@ -60,7 +63,7 @@ function status() {
   if (!s.apiKey) { missing.push('GEMINI_API_KEY'); problems.push('GEMINI_API_KEY is not set.'); }
   else if (s.apiKey.length < 20) problems.push('GEMINI_API_KEY looks too short to be a real key.');
   if (!s.model) { missing.push('AI_MODEL'); problems.push('AI_MODEL is not set (use the model name shown in Google AI Studio).'); }
-  return { available: missing.length === 0, provider: s.provider, model: s.model || null, missing, problems };
+  return { available: missing.length === 0, provider: s.provider, model: s.model || null, fallbackModel: s.fallbackModel || null, missing, problems };
 }
 
 /** Return the configured provider, or throw AiError('not_configured'). */
@@ -68,10 +71,10 @@ function getProvider() {
   if (override) return override;
   const s = status();
   if (!s.available) throw aiError('not_configured');
-  const { apiKey, model } = settings();
-  if (cached && cached.key === apiKey && cached.model === model) return cached.provider;
+  const { apiKey, model, fallbackModel } = settings();
+  if (cached && cached.key === apiKey && cached.model === model && cached.fallback === fallbackModel) return cached.provider;
   const { createGeminiProvider } = require('./gemini');
-  cached = { key: apiKey, model, provider: createGeminiProvider({ apiKey, model }) };
+  cached = { key: apiKey, model, fallback: fallbackModel, provider: createGeminiProvider({ apiKey, model, fallbackModel }) };
   return cached.provider;
 }
 
@@ -103,6 +106,7 @@ async function testConnection() {
       auth: 'Gemini rejected the API key. Check GEMINI_API_KEY (no quotes, no spaces) and that the key is enabled for the Gemini API in Google AI Studio.',
       model: `Gemini does not recognise the model "${st.model}". Check AI_MODEL against the model list in Google AI Studio.`,
       rate_limited: 'Gemini says the quota or rate limit for this key is used up. Try again later or check the key\'s quota.',
+      overloaded: `Google says the model "${st.model}" is overloaded (high demand). Your key and settings are fine. Try again later, switch AI_MODEL to a less busy model, or set AI_FALLBACK_MODEL so a second model answers when this one is busy.`,
       timeout: 'Gemini did not answer in time. Try again in a minute.',
       unavailable: 'Gemini could not be reached or returned a server error. Try again in a minute.',
       bad_response: 'Gemini answered, but not in the expected format. Check AI_MODEL is a text model.'
