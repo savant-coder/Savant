@@ -29,10 +29,15 @@ if (!process.env.TEST_DATABASE_URL) {
   let claims;
   const nonceByCode = new Map();
   OAuth2Client.prototype.getToken = async ({ code }) => ({ tokens: { id_token: code === 'bad-token' ? 'bad-token' : `mock:${code}` } });
+  let explicitNonce = false;
   OAuth2Client.prototype.verifyIdToken = async ({ idToken }) => {
     if (idToken === 'bad-token') throw new Error('invalid signature');
     const code = String(idToken).slice(5);
-    return { getPayload: () => ({ ...claims, ...(nonceByCode.has(code) ? { nonce: nonceByCode.get(code) } : {}) }) };
+    // Use the nonce Google would echo for this sign-in, unless a test deliberately set a wrong one.
+    // Each code's nonce is used once, so a later flow never picks up a stale value.
+    const fromFlow = nonceByCode.get(code);
+    nonceByCode.delete(code);
+    return { getPayload: () => ({ ...claims, ...(!explicitNonce && fromFlow ? { nonce: fromFlow } : {}) }) };
   };
 
   const { app, pool } = require('../server');
@@ -77,6 +82,7 @@ if (!process.env.TEST_DATABASE_URL) {
   function setClaims(email, sub, extras = {}) {
     claims = { iss: 'https://accounts.google.com', aud: process.env.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 300,
       nonce: activeNonce, email, email_verified: true, sub, name: 'Google Test User', ...extras };
+    explicitNonce = Object.prototype.hasOwnProperty.call(extras, 'nonce');
   }
   let activeNonce = '';
   async function beginGoogle(call, intent = 'login') {

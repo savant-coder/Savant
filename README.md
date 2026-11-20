@@ -194,3 +194,29 @@ Signed-in users can save an optional UPI ID and PNG/JPEG/WebP QR image under **P
 The same page contains the site-wide support form and each user's case list. Complaint records (and optional screenshots) are saved before an email notification is attempted. Notifications go to `savant8wd@gmail.com` using the existing configured email provider. If delivery fails, an administrator can review the saved case and retry the notification from the complaint queue. Admin access is checked by the server; internal notes are not exposed in the user's case list.
 
 The additions to `supabase/schema.sql` are idempotent and are applied by the existing startup migration when `AUTO_MIGRATE` is enabled (the default). No new environment variables are required. Do not use a public Supabase Storage bucket for payment QR images.
+
+## Navigation and 3D background
+
+- **Dock** (`public/js/core/dock.js`): a floating vertical dock replaces the usual full-height sidebar. Icons are tinted with each module's colour, magnify as the pointer passes, show a pop-out label with unread counts and the keyboard shortcut (G then a letter), and a liquid highlight slides to the current page. On phones it becomes a bottom tab bar.
+- **Atlas**: a full-screen launcher (dock logo, the **M** key, or "All" on phones) listing every destination with a description and live counts. Type to filter, arrow keys to move, Enter to open.
+- **3D background** (`public/js/core/scene3d.js`): 34 glossy shapes of 12 kinds with the cursor ripple. On empty page space you can grab a shape and throw it, click to send a splash through the ripple, or double-click to drop in a new shape. Text, buttons and forms are never affected.
+- **Cards**: dashboard flip cards use each module's colour in light and dark mode; all cards have a distinct shade and edge against the page in both themes.
+
+## Student community
+
+On start-up the server adds a community of 40 students from colleges across India (`src/community.js`), once. They have profiles, listings in every module, applications in every state with chats, completed jobs with two-way reviews, Commons posts with votes and comments, and friendships. If they already exist nothing happens, and nothing is ever deleted; set `SEED_COMMUNITY=false` to turn this off. If a username is already taken, a short number is added.
+
+They sign in like anyone else: `firstname.lastname@savant.example` with the password `Savant@2026` (for example `ananya.iyer@savant.example`). The email domain is reserved and undeliverable, so Savant never emails a real stranger; other students never see these addresses.
+
+## Demo plan (7 to 8 minutes)
+
+| Minute | Rubric item | Show this |
+| --- | --- | --- |
+| 0:00 | Login + CAPTCHA | Log in with the CAPTCHA unticked (refused), a wrong password (refused by the server), then correctly. Mention email verification codes at sign-up. |
+| 1:00 | UI/UX, innovation | Dashboard: the dock (hover to magnify), Atlas (press M), flip cards, dark mode, grab and throw a 3D shape, click for a ripple. |
+| 2:30 | Form validation | Gig Exchange → "Post a project" → submit empty (browser errors, no request sent). Then explain the server re-checks every field with the same rules in `shared/validation.js`. |
+| 3:30 | CRUD | Create a gig, find it with search, edit its budget, delete it. Show card and table views. |
+| 4:30 | Data presentation | Sorting (price, table column sort), category chips, status filter, "Only mine", Ctrl+K global search, Money Matters charts. |
+| 5:30 | Extra features | Profiles with ratings from the community, accept a request → chat opens, friends, @username messages. |
+| 6:30 | Code quality | Folder structure (`src/routes`, `public/js/core`), shared validation, comments, `npm test`. |
+| 7:00 | Q&A | |

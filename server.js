@@ -88,6 +88,13 @@ async function start() {
       console.error('Automatic migration failed (run supabase/schema.sql manually):', error.message);
     }
   }
+  // Add the student community once (no-op if it is already there; SEED_COMMUNITY=false turns it off).
+  try {
+    const added = await require('./src/community').ensureCommunity();
+    if (added) console.log(`Added the student community: ${added.people} students, ${added.gigs + added.products + added.tutors} listings, ${added.reviews} reviews.`);
+  } catch (error) {
+    console.error('Could not add the student community (nothing was changed):', error.message);
+  }
   app.listen(config.port, () => {
     console.log(`Savant running at http://localhost:${config.port}`);
     console.log(`Email delivery mode: ${mailer.mailMode()}`);
