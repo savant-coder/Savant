@@ -206,6 +206,12 @@ The additions to `supabase/schema.sql` are idempotent and are applied by the exi
 
 On start-up the server adds a community of 40 students from colleges across India (`src/community.js`), once. They have profiles, listings in every module, applications in every state with chats, completed jobs with two-way reviews, Commons posts with votes and comments, and friendships. If they already exist nothing happens, and nothing is ever deleted; set `SEED_COMMUNITY=false` to turn this off. If a username is already taken, a short number is added.
 
+**Content update** (`src/content.js`, applied once and recorded in `app_seed_versions`):
+- Rewrites the earlier seeded text that was campus-specific or generic, in place, so votes and requests survive. Fake internships under real company names now use fictional organisations.
+- Replaces the generic seeded comments with replies to each post.
+- Adds 22 discussion threads (94 comments) and 41 listings about careers, studying and student services. All of it is written for students anywhere, with fictional organisations.
+- Only content from the community and demo accounts is changed. The "Campus Life" category is renamed "Student Life".
+
 They sign in like anyone else: `firstname.lastname@savant.example` with the password `Savant@2026` (for example `ananya.iyer@savant.example`). The email domain is reserved and undeliverable, so Savant never emails a real stranger; other students never see these addresses.
 
 ## Demo plan (7 to 8 minutes)

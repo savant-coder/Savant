@@ -58,7 +58,7 @@ export async function renderSupport({ el, param, isCurrent }) {
     </div>
     <div id="rd-body"></div>
     <section class="rd-faq"><h2>Common questions</h2>${FAQ.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}
-      <p class="small muted">Grievance contact: <b>savant8wd@gmail.com</b>. For anything involving your safety, contact your campus authorities or local police first.</p></section>`;
+      <p class="small muted">Grievance contact: <b>savant8wd@gmail.com</b>. For anything involving your safety, contact your institution or local emergency services first.</p></section>`;
   const body = $('#rd-body', el);
 
   const setTab = t => {

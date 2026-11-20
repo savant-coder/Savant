@@ -126,7 +126,7 @@ const POSTS = [
   ['Career Launchpad', 'Is a non-tech internship worth it for a CS student?', 'Got an offer for a consulting internship. Would it hurt my chances for SDE roles later?'],
   ['Study Hall', 'Best way to revise a whole semester in 10 days?', 'End-sems are close and I have barely started. How do you plan revision when time is short?'],
   ['Tech Talk', 'Which laptop under ₹60k for coding and light gaming?', 'Looking at a few options, battery life matters more than graphics for me.'],
-  ['Campus Life', 'Underrated places to study on campus', 'The library is always full. Where do you go to study in peace?'],
+  ['Student Life', 'Where do you study when home is too noisy?', 'Small flat, two younger cousins, a TV that is always on. Where do you go when you need three quiet hours?'],
   ['Money Matters', 'How much do you spend on food each month?', 'Trying to set a realistic budget. Mess plus outside food is adding up fast.'],
   ['Career Launchpad', 'Resume review: what do recruiters actually read?', 'I keep hearing they spend 6 seconds on a resume. What should go at the top?'],
   ['Study Hall', 'Group study or solo?', 'Group study turns into chatting for me. Does it work for anyone?'],
@@ -225,7 +225,7 @@ async function seedCommunity({ pool, hash, domain, core = {}, hasPayments = true
     const completed = status === 'Accepted' && chance(0.6) ? new Date(when.getTime() + 4 * 86400000) : null;
     const r = await one(`insert into public.${source}(user_id,target_id,target_kind,message,detail,status,created_at,responded_at,completed_at,decline_reason)
       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
-      [applicant.id, listing.id, kind, message, detail, status, when, responded, completed, status === 'Declined' ? 'Went with someone closer to campus, thanks for applying!' : '']);
+      [applicant.id, listing.id, kind, message, detail, status, when, responded, completed, status === 'Declined' ? 'Went with someone who could start sooner, thanks for applying!' : '']);
     stats.requests += 1;
     if (status !== 'Accepted') return;
     const owner = listing.owner;
