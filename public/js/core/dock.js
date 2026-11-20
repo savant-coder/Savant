@@ -119,7 +119,7 @@ function bindMagnify(dock) {
   const items = [...rail.querySelectorAll('.dock-item')];
   const icons = items.map(el => el.querySelector('.dock-icon'));
   const blob = rail.querySelector('.dock-blob');
-  const MAX = 0.42, REACH = 110;
+  let MAX = 0.42, REACH = 110;
   let rest = [], size = 40, y = null, raf = 0;
   const mags = items.map(() => 1);
   const measure = () => {
@@ -127,6 +127,9 @@ function bindMagnify(dock) {
     items.forEach(el => { el.style.transform = ''; });
     rest = items.map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
     size = items[0] ? items[0].getBoundingClientRect().height : 40;
+    // Short windows have less free space at the ends of the dock: magnify a little less there.
+    const compact = (parseFloat(getComputedStyle(rail).paddingTop) || 14) < 14;
+    MAX = compact ? 0.3 : 0.42; REACH = compact ? 85 : 110;
   };
   const frame = () => {
     raf = 0;
@@ -147,7 +150,7 @@ function bindMagnify(dock) {
     const offsets = extra.map((e, i) => { const o = before - (total - before - e); before += e; return o; });
     // Keep the magnified group inside the dock: if the first or last icon would be pushed past
     // the rail's padding, shift the whole group back instead of overlapping other buttons.
-    const room = 10;
+    const room = Math.max(4, (parseFloat(getComputedStyle(rail).paddingTop) || 14) - 4);
     const last = offsets.length - 1;
     const topOver = Math.max(0, -(offsets[0] - extra[0]) - room);
     const bottomOver = Math.max(0, offsets[last] + extra[last] - room);
