@@ -30,7 +30,7 @@ import { renderSupport } from './pages/support.js';
 import { renderMessages } from './pages/messages.js';
 import { renderUser } from './pages/user.js';
 import { renderAssistant } from './pages/assistant.js';
-import { mountAssistantWidget } from './assistant-widget.js';
+import { mountAssistantWidget, syncAssistantWidget, unmountAssistantWidget } from './assistant/widget.js';
 
 /* --------------------------------- Routes --------------------------------- */
 /** Routes that are not listing modules but still carry a module colour. */
@@ -42,7 +42,7 @@ const NAV = [
   { route: 'inbox', label: 'Inbox', icon: 'inbox', badge: 'inbox', desc: 'Requests you sent and received. Accept, decline, complete.' },
   { route: 'messages', label: 'Messages', short: 'Chats', icon: 'message', badge: 'messages', desc: 'Direct messages and friends.' },
   { route: 'saved', label: 'Saved', icon: 'bookmark', desc: 'Listings you bookmarked for later.' },
-  { route: 'assistant', label: 'Savant AI', short: 'AI', icon: 'sparkles', desc: 'Ask about Savant, opportunities and what to do next.' },
+  { route: 'assistant', label: 'Savant AI', short: 'AI', icon: 'sparkles', desc: 'Find listings, check your requests and payments, get help with a problem.' },
   { section: 'Earn & grow' },
   ...Object.entries(modules).map(([kind, m]) => ({ route: m.route, label: m.title, icon: m.icon, kind, desc: m.description })),
   { route: 'commons', label: 'The Commons', icon: 'message', kind: 'posts', desc: 'Questions, advice and discussion from your campus.' },
@@ -158,6 +158,7 @@ async function renderRoute() {
   renderNav();
   closeMenu();
   refreshBadges();
+  syncAssistantWidget(route);
   setBackground(route === 'dashboard' ? 'dashboard' : 'page');
   const token = ++renderToken;
   content.innerHTML = skeletonPage();
@@ -287,6 +288,7 @@ async function logout() {
   state.user = null;
   clearInterval(badgeTimer);
   destroyDock();
+  unmountAssistantWidget();
   if (pageCleanup) { pageCleanup(); pageCleanup = null; }
   history.replaceState(null, '', location.pathname);
   await pageTransition(() => renderAuth('login'));
@@ -399,6 +401,7 @@ async function boot() {
     if (!state.user) return;
     state.user = null;
       destroyDock();
+      unmountAssistantWidget();
     renderAuth('login');
     toast('Your session has ended. Please log in again.', 'error');
   });

@@ -25,6 +25,9 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(securityHeaders);
+// Razorpay webhooks need the raw body for signature checks, and come from Razorpay (not this site),
+// so they are handled before JSON parsing and the same-origin check. The signature is the authentication.
+app.post('/api/payments/razorpay/webhook', express.raw({ type: '*/*', limit: '256kb' }), (req, res) => require('./src/routes/gateway').webhook(req, res));
 app.use(express.json({ limit: '200kb' }));
 app.use(session({
   store: new PgSession({ pool, tableName: 'session', createTableIfMissing: false }),
@@ -64,9 +67,10 @@ app.use('/api', requireAuth);
 app.use('/api', require('./src/routes/media').router);
 app.use('/api', require('./src/routes/social').router);
 app.use('/api', require('./src/routes/account'));
+app.use('/api', require('./src/routes/gateway'));
 app.use('/api', require('./src/routes/payments-complaints'));
 app.use('/api', require('./src/routes/redressal'));
-app.use('/api/assistant', require('./src/routes/assistant'));
+app.use('/api', require('./src/routes/assistant'));
 app.use('/api', require('./src/routes/features'));
 app.use('/api', require('./src/routes/resources').router);
 app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found.' }));
@@ -76,6 +80,8 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found
 app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three'), { maxAge: config.isProduction ? '7d' : 0 }));
 app.use('/shared', express.static(path.join(__dirname, 'shared'), { maxAge: config.isProduction ? '1h' : 0 }));
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: config.isProduction ? '1h' : 0 }));
+// Friendly address for the Savant AI page; the single-page app routes by hash.
+app.get(['/assistant', '/assistant/'], (req, res) => res.redirect(302, '/#/assistant'));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 app.use(errorHandler);
@@ -100,6 +106,12 @@ async function start() {
   app.listen(config.port, () => {
     console.log(`Savant running at http://localhost:${config.port}`);
     console.log(`Email delivery mode: ${mailer.mailMode()}`);
+    const rzp = require('./src/services/razorpay');
+    console.log(rzp.enabled() ? `Razorpay: enabled (${rzp.isLive() ? 'LIVE' : 'test'} mode)${process.env.RAZORPAY_WEBHOOK_SECRET ? '' : ', RAZORPAY_WEBHOOK_SECRET missing (webhooks rejected)'}.` : 'Razorpay: disabled (set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET). Direct UPI remains available.');
+    const aiStatus = require('./src/services/ai/provider').status();
+    console.log(aiStatus.available
+      ? `Savant AI: enabled (provider ${aiStatus.provider}, model ${aiStatus.model}).`
+      : `Savant AI: disabled, missing or invalid ${aiStatus.missing.join(', ')}. The rest of the site works normally.`);
     if (config.mail.smtpHost) {
       mailer.verifySmtp()
         .then(() => console.log('SMTP connection verified.'))

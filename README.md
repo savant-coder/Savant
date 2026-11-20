@@ -221,19 +221,51 @@ They sign in like anyone else: `firstname.lastname@savant.example` with the pass
 | 6:30 | Code quality | Folder structure (`src/routes`, `public/js/core`), shared validation, comments, `npm test`. |
 | 7:00 | Q&A | |
 
-## Savant AI
+## Savant AI (Gemini assistant)
 
-Savant AI is a Gemini-powered, read-only assistant for signed-in users. It is available through the floating **Ask Savant AI** button and the **Savant AI** workspace page. It can discuss Savant navigation, student opportunities, competitions, tutors, study strategies, productivity and student life. In presentation mode it does not have live access to private listings or account records and cannot submit complaints, initiate payments, or change account data. It must be transparent when it cannot verify current or account-specific information.
+Savant AI is a signed-in assistant available as a floating widget on every app page (bottom right) and as a full page at **Savant AI** in the sidebar (`/#/assistant`; `/assistant` redirects there). Both use the same chat component (`public/js/assistant/chat.js`) and the same API.
 
-### Configuration and presentation mode
+**How it works.** The browser only talks to `/api/assistant/*`. The server (`src/routes/assistant.js`) calls Google Gemini through the official `@google/genai` SDK (`src/services/ai/gemini.js`), behind a small provider interface (`src/services/ai/provider.js`) so another provider could be added. Gemini never touches the database: it can only call the tools in `src/services/ai/tools.js`, each with a strict argument schema, validated and scoped to the signed-in user from the session:
 
-- Use Node.js 20 or newer.
-- Configure `AI_PROVIDER=gemini`, `GEMINI_API_KEY`, and `AI_MODEL` in the server environment (Render service environment or local `.env`). Keep the API key server-side; never put it in browser code or commit it.
-- The assistant requires an authenticated Savant account and uses the existing PostgreSQL-backed Express session store. Conversation messages are stored in that user's current session, not in new AI tables. They are therefore temporary and may be cleared when the session expires or is destroyed.
-- This presentation mode does not require `ai_conversations`, `ai_messages`, or `ai_turns`, and does not add AI schema changes to `supabase/schema.sql`.
-- The assistant is intentionally read-only in this mode. It does not query private account data or execute AI tool calls.
+| Tool | What it returns |
+| --- | --- |
+| `get_my_profile` | The user's own profile basics (no email, password or UPI) |
+| `get_my_dashboard_summary` | Counts of the user's listings, requests, unread messages, this month's money |
+| `search_listings`, `get_listing` | Listings the user is allowed to see (unapproved and private records excluded) |
+| `get_my_requests` | The user's sent and received applications, enquiries and tutoring requests |
+| `get_my_payments` | The user's payment arrangements and next steps, **without** UPI IDs or QR codes |
+| `get_my_complaints` | The user's Help & Redressal tickets and their status |
+| `get_platform_guide` | Fixed, accurate help text about Savant features |
+| `draft_complaint` | Saves a **draft only**. The complaint is created when the user presses Confirm |
 
-Render's existing `AUTO_MIGRATE` setting still controls the application's full schema startup behavior. This Savant AI presentation mode adds no AI migration, but it does not disable or change the application's other existing schema operations. Review the full schema before changing the deployment configuration.
+**Safety rules.** Tool results are marked as untrusted data so instructions inside listings or profiles are ignored. Passwords, OTPs, PINs, CVVs and card numbers are stripped from messages before they are stored or sent to Gemini. Gemini cannot change payment statuses, permissions or any record; UPI is never described as bank-verified. Complaints are submitted only through `POST /api/assistant/actions/:id/confirm` (a user click), which files a Help & Redressal ticket with the same code as the form, including the email notification to the Savant team, and shows success only after the database insert succeeded. No Google Search grounding or other paid tools are enabled.
+
+**Limits.** 2000 characters per message, the last 20 messages (max 12k characters) as context, 1024 output tokens, a 25 s timeout, 12 messages per minute and 150 per day per user, one request at a time per conversation, and retries with the same `clientId` never call Gemini twice.
+
+**Environment variables** (Render, server only): `AI_PROVIDER=gemini`, `GEMINI_API_KEY`, `AI_MODEL`. If the key or model is missing, the assistant shows "not available" and the rest of the site keeps working; the server logs which variable is missing (never its value). If the configured model fails, the error is logged; no other model is substituted.
+
+**Database.** Three new tables, `ai_conversations`, `ai_messages` and `ai_pending_actions` (cascading deletes, indexes, RLS enabled). They are in `supabase/migrations/20261120_savant_ai.sql` and appended to `supabase/schema.sql`, so the existing startup migration creates them. The migration is additive (`create ... if not exists`) and drops nothing.
+
+**Tests.** `tests/assistant.test.js` (integration, mocked model) and `tests/ai-gemini.test.js` (real SDK with stubbed `fetch`). No test calls the real Gemini API.
+
+**Introduction.** An empty chat opens with a short introduction from Savant AI listing what it can do (find listings, check your activity, explain payments, draft a complaint, study and career tips) and one-tap suggested prompts.
+
+## Online payments and escrow (Razorpay)
+
+Accepted gigs, Campus Bazaar enquiries and tutoring requests can be paid online from **Payments & Support** with Razorpay Checkout (UPI, cards, netbanking). The server sets the amount (the accepted bid or offer if it is a number, otherwise the listing price), creates a Razorpay order, and only marks a payment as paid after the Checkout signature is verified **and** Razorpay confirms the payment is captured for that order and amount. A signed webhook does the same in case the browser closes mid-payment.
+
+**Escrow rule.** If the person being paid is verified (admin blue tick or a college email), they are paid as soon as the payment is captured. Otherwise Savant holds the money until the payer presses **Work done · release**, which also marks the request complete. Payees cannot release their own money. If something goes wrong either side can dispute; an admin can then release or refund it (Payments & Support, admin section). Direct UPI details are shown only for verified payees, so escrow cannot be bypassed. If Razorpay is not configured, the old direct-UPI flow is used for everyone.
+
+**Payouts.** Payouts use [Razorpay Route](https://razorpay.com/docs/payments/route/): each payee needs a Route *linked account* (created in the Razorpay Dashboard after their KYC), and an admin pastes its `acc_…` id against the payee in the admin section. With a linked account, escrowed money is reserved as an on-hold transfer and released on confirmation. Without one, released money stays in Savant's Razorpay balance and shows as "manual payout needed" until an admin pays it out and marks it paid. Route must be enabled on the Razorpay account.
+
+**Setup.**
+1. Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` on the server (test keys first). The key id is public; the secret never leaves the server.
+2. In the Razorpay Dashboard add a webhook to `https://<your-site>/api/payments/razorpay/webhook` with the events `payment.captured`, `payment.failed` and `order.paid`, choose a secret, and set it as `RAZORPAY_WEBHOOK_SECRET`.
+3. Enable Route and create linked accounts for payees.
+
+**Database.** `gateway_payments`, `razorpay_events` and `payment_profiles.razorpay_account_id`, in `supabase/migrations/20261121_razorpay_escrow.sql` (also appended to `schema.sql`; additive and idempotent).
+
+**Tests.** `tests/razorpay.test.js` runs the full flow against a simulated Razorpay API with test-only keys.
 
 ## Help & Redressal (customer grievance redressal)
 

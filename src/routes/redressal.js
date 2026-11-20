@@ -82,8 +82,12 @@ const present = t => ({
 });
 
 /* --------------------------------- Student --------------------------------- */
-router.post('/support/tickets', fileLimiter, asyncRoute(async (req, res) => {
-  const body = req.body || {};
+/**
+ * File a ticket for `userId`. Shared by the form below and by Savant AI, which
+ * calls it only after the student presses Confirm on a draft.
+ * Returns { t, duplicate }; the Savant team is emailed for new tickets.
+ */
+async function createTicket(userId, body = {}) {
   const v = validateTicket(body);
   const key = clean(body.idempotencyKey, 80);
   if (!/^[\w-]{16,80}$/.test(key)) throw new HttpError(400, 'Please refresh the page and try again.');
@@ -92,25 +96,30 @@ router.post('/support/tickets', fileLimiter, asyncRoute(async (req, res) => {
   if (pid && !UUID_RE.test(String(pid))) throw new HttpError(400, 'Choose a valid payment.');
   const out = await withTransaction(async c => {
     if (pid) {
-      const p = await c.query('select id from public.payment_arrangements where id=$1 and (payer_id=$2 or payee_id=$2)', [pid, req.user.id]);
+      const p = await c.query('select id from public.payment_arrangements where id=$1 and (payer_id=$2 or payee_id=$2)', [pid, userId]);
       if (!p.rowCount) throw new HttpError(403, 'You can only link a payment you are part of.');
     }
     let q = await c.query(
       `insert into public.complaints(user_id,category,subject,description,payment_arrangement_id,idempotency_key,urgency)
        values($1,$2,$3,$4,$5,$6,$7) on conflict(user_id,idempotency_key) do nothing returning *`,
-      [req.user.id, v.category, v.subject, v.description, pid, key, v.urgency]);
+      [userId, v.category, v.subject, v.description, pid, key, v.urgency]);
     if (!q.rowCount) {
-      q = await c.query('select * from public.complaints where user_id=$1 and idempotency_key=$2', [req.user.id, key]);
+      q = await c.query('select * from public.complaints where user_id=$1 and idempotency_key=$2', [userId, key]);
       return { t: q.rows[0], duplicate: true };
     }
     const t = q.rows[0];
     if (image) await c.query('insert into public.complaint_attachments(complaint_id,mime,bytes) values($1,$2,$3)', [t.id, image.mime, image.bytes]);
-    await c.query('insert into public.complaint_history(complaint_id,actor_id,from_status,to_status) values($1,$2,null,$3)', [t.id, req.user.id, 'Submitted']);
+    await c.query('insert into public.complaint_history(complaint_id,actor_id,from_status,to_status) values($1,$2,null,$3)', [t.id, userId, 'Submitted']);
     await c.query('insert into public.complaint_notifications(complaint_id) values($1) on conflict do nothing', [t.id]);
     return { t, duplicate: false };
   });
   // Same email alert to the Savant team as the Payments & Support form (best effort, retryable by admins).
   if (!out.duplicate) complaints.deliverComplaint(out.t.id).catch(() => {});
+  return out;
+}
+
+router.post('/support/tickets', fileLimiter, asyncRoute(async (req, res) => {
+  const out = await createTicket(req.user.id, req.body || {});
   res.status(out.duplicate ? 200 : 201).json({ ticket: present(out.t), duplicate: out.duplicate });
 }));
 
@@ -233,4 +242,6 @@ router.post('/support/admin/tickets/:id/status', requireAdmin, asyncRoute(async 
   res.json({ ok: true, status });
 }));
 
+router.createTicket = createTicket;
+router.ticketUrgencies = URGENCY;
 module.exports = router;
