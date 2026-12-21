@@ -196,7 +196,8 @@ const friendLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 60, key: req =>
 /** Send a request, or accept one they already sent you. */
 router.post('/friends/:userId', friendLimiter, asyncRoute(async (req, res) => {
   const other = String(req.params.userId);
-  if (!UUID_RE.test(other) || other === req.user.id) throw new HttpError(400, 'Choose someone else.');
+  if (!validUserId(other)) throw new HttpError(404, 'User not found.');
+  if (other === req.user.id) throw new HttpError(400, 'Choose someone else.');
   const { rowCount } = await pool.query('select 1 from public.users where id=$1', [other]);
   if (!rowCount) throw new HttpError(404, 'This account no longer exists.');
   if (await isBlocked(req.user.id, other)) throw new HttpError(403, 'You cannot add this person.');
@@ -211,7 +212,9 @@ router.post('/friends/:userId', friendLimiter, asyncRoute(async (req, res) => {
 
 /** Remove a friend, cancel your request, or decline theirs. */
 router.delete('/friends/:userId', asyncRoute(async (req, res) => {
-  await pool.query('delete from public.friendships where (requester_id=$1 and addressee_id=$2) or (requester_id=$2 and addressee_id=$1)', [req.user.id, req.params.userId]);
+  const other = String(req.params.userId);
+  if (!validUserId(other)) throw new HttpError(404, 'User not found.');
+  await pool.query('delete from public.friendships where (requester_id=$1 and addressee_id=$2) or (requester_id=$2 and addressee_id=$1)', [req.user.id, other]);
   res.json({ status: 'none' });
 }));
 
