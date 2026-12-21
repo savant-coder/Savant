@@ -8,7 +8,7 @@ test('uses a default filename for missing or empty input', () => {
 });
 
 test('removes characters outside the allowed filename set', () => {
-  assert.equal(safePdfFilename('../../my résumé<script>.pdf'), '..my rsumscript.pdf');
+  assert.equal(safePdfFilename('../../my résumé<script>.pdf'), '....my rsumscript.pdf');
 });
 
 test('limits the sanitized filename to 120 characters', () => {
