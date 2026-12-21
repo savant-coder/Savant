@@ -21,6 +21,7 @@ const { asyncRoute, HttpError, requireAdmin, verificationOf } = require('../midd
 const router = express.Router();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = 25;
+const pageNumber = value => Math.floor(Math.max(0, Math.min(400, Number(value) || 0)));
 
 const count = async (sql, params = []) => {
   try { return (await pool.query(sql, params)).rows[0].n; } catch { return null; } // a feature's tables may not exist yet
@@ -48,7 +49,7 @@ router.get('/admin/overview', requireAdmin, asyncRoute(async (req, res) => {
 router.get('/admin/users', requireAdmin, asyncRoute(async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 80);
   const filter = ['admins', 'verified', 'suspended', 'unverified'].includes(req.query.filter) ? req.query.filter : '';
-  const page = Math.max(0, Math.min(400, Number(req.query.page) || 0));
+  const page = pageNumber(req.query.page);
   const where = [];
   const params = [];
   if (q) { params.push(`%${q.replace(/[%_\\]/g, '\\$&')}%`); where.push(`(u.name ilike $${params.length} or u.email ilike $${params.length} or u.username ilike $${params.length})`); }
@@ -107,3 +108,4 @@ router.patch('/admin/users/:id/suspension', requireAdmin, asyncRoute(async (req,
 }));
 
 module.exports = router;
+module.exports.pageNumber = pageNumber;
