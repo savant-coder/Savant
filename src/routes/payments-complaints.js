@@ -4,6 +4,7 @@ const { asyncRoute, HttpError, requireAdmin, rateLimit } = require('../middlewar
 const mailer = require('../mailer');
 const gateway = require('./gateway');
 const router = express.Router();
+const { canTransition } = require('../../shared/payment-transitions');
 const complaintLimiter = rateLimit({windowMs:3600000,max:5,key:req=>'complaint:'+req.user.id,message:'Please wait before submitting another complaint.'});
 const categories = ['Payment','User behavior','Listing or request','Account','Technical issue','Other'];
 const states = ['Submitted','Under Review','Resolved','Rejected'];
@@ -22,7 +23,6 @@ function parseImage(data,max=120*1024){
 }
 function serveImage(res,row){if(!row)throw new HttpError(404,'Image not found.');res.set({'Content-Type':row.mime,'Content-Length':row.bytes.length,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});return res.send(row.bytes);}
 function canViewPrivatePaymentDetails(userId,a){return Boolean(a&&userId===a.payer_id);}
-function canTransition(userId,a,next){return (next==='Payment Reported'&&userId===a.payer_id&&a.status==='Awaiting Payment')||(next==='Payment Received'&&userId===a.payee_id&&a.status==='Payment Reported')||(next==='Payment Disputed'&&(userId===a.payer_id||userId===a.payee_id)&&['Awaiting Payment','Payment Reported','Payment Received'].includes(a.status));}
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 async function getArrangement(id,userId){
   if(!UUID.test(String(id||'')))throw new HttpError(400,'Invalid payment arrangement ID.');
