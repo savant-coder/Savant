@@ -1,6 +1,8 @@
 'use strict';
 
-const { verificationOf } = require('./user-verification');
+function verificationOf(user) {
+  return user.email_verified_at ? 'verified' : null;
+}
 
 /** Shape of the user object sent to the browser (never includes the password hash). */
 function publicUser(user) {
