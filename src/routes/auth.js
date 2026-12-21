@@ -30,12 +30,7 @@ const normaliseEmail = email => String(email || '').trim().toLowerCase();
 const hashCode = code => crypto.createHash('sha256').update(`${config.sessionSecret}:${code}`).digest('hex');
 const newCode = () => String(crypto.randomInt(0, 10 ** config.codes.length)).padStart(config.codes.length, '0');
 
-/** Constant-time comparison of two hex digests. */
-function sameHash(a, b) {
-  const x = Buffer.from(a, 'hex');
-  const y = Buffer.from(b, 'hex');
-  return x.length === y.length && crypto.timingSafeEqual(x, y);
-}
+
 
 /**
  * Create or replace the one-time code for (email, purpose) and email it.
