@@ -312,6 +312,42 @@ if (!process.env.TEST_DATABASE_URL) {
     assert.equal(await count(), startCount + 1);
   });
 
+  test('cancelling a complaint draft waits for an in-flight confirmation', async () => {
+    const cid = await newConversation(alice);
+    mock.handler = async ({ runTool }) => {
+      await runTool('draft_complaint', { category: 'Technical issue', subject: 'Confirmation race', description: 'This ticket must not be cancelled after a confirmation has already started.' });
+      return { text: 'Review and confirm this draft.', toolCalls: [{ name: 'draft_complaint', ok: true }] };
+    };
+    const count = async () => (await pool.query('select count(*)::int as n from public.complaints where user_id=$1', [aliceUser.id])).rows[0].n;
+    const before = await count();
+    const drafted = await alice('POST', `/api/assistant/conversations/${cid}/messages`, { content: 'Please draft a technical complaint.' });
+    assert.equal(drafted.status, 200);
+    const action = drafted.data.reply.actions[0];
+
+    const redressal = require('../src/routes/redressal');
+    const originalCreateTicket = redressal.createTicket;
+    let enteredResolve;
+    const entered = new Promise(resolve => { enteredResolve = resolve; });
+    redressal.createTicket = async (...args) => {
+      enteredResolve();
+      await new Promise(resolve => setTimeout(resolve, 40));
+      return originalCreateTicket(...args);
+    };
+    try {
+      const confirming = alice('POST', `/api/assistant/actions/${action.id}/confirm`);
+      await entered;
+      const cancelling = alice('POST', `/api/assistant/actions/${action.id}/cancel`);
+      const [confirmed, cancelled] = await Promise.all([confirming, cancelling]);
+      assert.equal(confirmed.status, 200, JSON.stringify(confirmed.data));
+      assert.equal(confirmed.data.action.status, 'confirmed');
+      assert.equal(cancelled.status, 200, JSON.stringify(cancelled.data));
+      assert.equal(cancelled.data.action.status, 'confirmed', 'a cancel arriving after confirmation began cannot reverse it');
+      assert.equal(await count(), before + 1);
+    } finally {
+      redressal.createTicket = originalCreateTicket;
+    }
+  });
+
   test('a draft from a failed model turn is discarded', async () => {
     const cid = await newConversation(alice);
     mock.handler = async ({ runTool }) => {
