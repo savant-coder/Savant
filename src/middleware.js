@@ -156,17 +156,7 @@ function verificationOf(u) {
   return u.email_verified_at ? 'email' : null;
 }
 
-/** Shape of the user object sent to the browser (never includes the password hash). */
-function publicUser(u) {
-  return {
-    id: u.id, name: u.name, email: u.email, role: u.role, college: u.college, course: u.course,
-    city: u.city, bio: u.bio, skills: u.skills, monthlyBudget: Number(u.monthly_budget || 0),
-    emailVerified: Boolean(u.email_verified_at), createdAt: u.created_at, lastLoginAt: u.last_login_at,
-    avatarUrl: u.avatar_id ? `/api/media/${u.avatar_id}` : null,
-    headline: u.headline || '', links: u.links || '', resumeId: u.resume_id || null, verification: verificationOf(u),
-    username: u.username || null, allowDms: u.allow_dms !== false
-  };
-}
+
 
 async function loadUser(id) {
   const { rows } = await pool.query(`select ${USER_COLUMNS} from public.users where id=$1`, [id]);
