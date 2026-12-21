@@ -21,12 +21,13 @@ const { HttpError, asyncRoute, rateLimit, publicUser, USER_COLUMNS } = require('
 const router = express.Router();
 const MAX_BYTES = 1600000;
 const MAX_PER_LISTING = 5;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** Identify the image type from its first bytes; never trust the client's header. */
+/** Identify the image type from its complete file signature; never trust the client's header. */
 function sniff(buf) {
   if (buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
-  if (buf.length > 8 && buf.readUInt32BE(0) === 0x89504e47) return 'image/png';
+  if (buf.length >= PNG_SIGNATURE.length && buf.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return 'image/png';
   return null;
 }
 
@@ -98,4 +99,4 @@ async function attachImages(client, { kind, targetId, userId, ids }) {
   }
 }
 
-module.exports = { router, attachImages, MAX_PER_LISTING };
+module.exports = { router, attachImages, MAX_PER_LISTING, sniff };
