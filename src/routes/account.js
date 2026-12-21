@@ -82,7 +82,7 @@ router.get('/account/security', asyncRoute(async (req, res) => {
   res.json({ events, activeSessions: sessions[0].count, mailMode: mailer.mailMode() });
 }));
 
-router.post('/account/logout-others', asyncRoute(async (req, res) => {
+router.post('/account/logout-others', requireSameOrigin, asyncRoute(async (req, res) => {
   const { rowCount } = await pool.query("delete from public.session where sess->>'userId'=$1 and sid<>$2", [req.user.id, req.sessionID]);
   res.json({ ok: true, signedOut: rowCount });
 }));

@@ -15,7 +15,7 @@ const { forms, validateForm, EMAIL_RE } = require('../../shared/validation');
 const config = require('../config');
 const { pool, withTransaction } = require('../db');
 const mailer = require('../mailer');
-const { HttpError, asyncRoute, assertValid, rateLimit, requireCaptcha, publicUser, loadUser, USER_COLUMNS } = require('../middleware');
+const { HttpError, asyncRoute, assertValid, rateLimit, requireCaptcha, requireSameOrigin, publicUser, loadUser, USER_COLUMNS } = require('../middleware');
 
 const router = express.Router();
 const BCRYPT_ROUNDS = 12;
@@ -241,7 +241,7 @@ router.post('/reset-password', authLimiter, asyncRoute(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/logout', (req, res) => req.session.destroy(error => {
+router.post('/logout', requireSameOrigin, (req, res) => req.session.destroy(error => {
   if (error) return res.status(500).json({ error: 'Could not log out.' });
   res.clearCookie('connect.sid');
   res.json({ ok: true });
