@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { imageDimension, MAX_IMAGE_DIMENSION } = require('../src/routes/media');
+const { imageDimension, MAX_IMAGE_DIMENSION } = require('../shared/image-dimensions');
 
 test('imageDimension accepts positive integer pixel dimensions', () => {
   assert.equal(imageDimension('1'), 1);
