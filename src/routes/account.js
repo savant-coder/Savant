@@ -13,6 +13,7 @@ const config = require('../config');
 const { HttpError, asyncRoute, assertValid, requireSameOrigin, publicUser, USER_COLUMNS, rateLimit } = require('../middleware');
 
 const router = express.Router();
+const { parseMonthlyBudget } = require('../../shared/budget');
 const googleLinkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
 
 
@@ -54,8 +55,8 @@ router.put('/profile', asyncRoute(async (req, res) => {
 }));
 
 router.put('/profile/budget', asyncRoute(async (req, res) => {
-  const budget = Number(req.body && req.body.monthlyBudget);
-  if (!Number.isFinite(budget) || budget < 0 || budget > 10000000) throw new HttpError(400, 'Budget must be between ₹0 and ₹1,00,00,000.');
+  const budget = parseMonthlyBudget(req.body && req.body.monthlyBudget);
+  if (budget === null) throw new HttpError(400, 'Budget must be between ₹0 and ₹1,00,00,000.');
   const { rows } = await pool.query(`update public.users set monthly_budget=$1,updated_at=now() where id=$2 returning ${USER_COLUMNS}`, [budget, req.user.id]);
   res.json({ user: publicUser(rows[0]) });
 }));
