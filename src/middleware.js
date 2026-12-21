@@ -51,6 +51,12 @@ function securityHeaders(req, res, next) {
   next();
 }
 
+/** Prevent browsers and intermediary caches from retaining private account data. */
+function noStore(req, res, next) {
+  res.set('Cache-Control', 'no-store');
+  next();
+}
+
 /* ------------------------------ CSRF protection ----------------------------- */
 function sameOrigin(req) {
   const source = req.get('origin') || req.get('referer');
@@ -210,6 +216,6 @@ function errorHandler(error, req, res, next) {
 }
 
 module.exports = {
-  HttpError, asyncRoute, assertValid, securityHeaders, csrfGuard, requireSameOrigin, rateLimit,
+  HttpError, asyncRoute, assertValid, securityHeaders, noStore, csrfGuard, requireSameOrigin, rateLimit,
   verifyRecaptcha, requireCaptcha, requireAuth, requireAdmin, publicUser, loadUser, USER_COLUMNS, errorHandler, verificationOf
 };
