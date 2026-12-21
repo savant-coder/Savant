@@ -5,7 +5,7 @@
  * This is for presentation only; it is not used as a filesystem path.
  */
 function safePdfFilename(input) {
-  return String(input || 'CV.pdf').replace(/[^\\w .()-]/g, '').slice(0, 120) || 'CV.pdf';
+  return String(input || 'CV.pdf').replace(/[^\w .()-]/g, '').slice(0, 120) || 'CV.pdf';
 }
 
 module.exports = { safePdfFilename };
