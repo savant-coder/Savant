@@ -10,7 +10,7 @@ const { forms, validateForm } = require('../../shared/validation');
 const { pool } = require('../db');
 const mailer = require('../mailer');
 const config = require('../config');
-const { HttpError, asyncRoute, assertValid, requireSameOrigin, publicUser, USER_COLUMNS, rateLimit } = require('../middleware');
+const { HttpError, asyncRoute, assertValid, requireSameOrigin, noStore, publicUser, USER_COLUMNS, rateLimit } = require('../middleware');
 
 const router = express.Router();
 const googleLinkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
@@ -42,7 +42,7 @@ router.post('/account/google/start', googleLinkLimiter, requireSameOrigin, async
   }) });
 }));
 
-router.get('/profile', asyncRoute(async (req, res) => res.json({ user: publicUser(req.user) })));
+router.get('/profile', noStore, asyncRoute(async (req, res) => res.json({ user: publicUser(req.user) })));
 
 router.put('/profile', asyncRoute(async (req, res) => {
   const v = assertValid(validateForm(forms.profile, req.body));
@@ -74,7 +74,7 @@ router.put('/account/password', asyncRoute(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.get('/account/security', asyncRoute(async (req, res) => {
+router.get('/account/security', noStore, asyncRoute(async (req, res) => {
   const { rows: events } = await pool.query(
     'select success,ip,user_agent,created_at from public.login_events where user_id=$1 order by created_at desc limit 15', [req.user.id]
   );
