@@ -385,6 +385,18 @@ if (!process.env.TEST_DATABASE_URL) {
     const threads = await applicant('GET', '/api/threads');
     assert.equal(threads.data.items[0].listingTitle, 'Design a fest poster');
 
+    // The endpoint returns at most 300 messages. Older unread messages outside
+    // that response must remain unread rather than being cleared in bulk.
+    await pool.query(
+      `insert into public.messages(thread_id,sender_id,body,created_at)
+       select $1,$2,'batch message',now() + (n * interval '1 millisecond')
+       from generate_series(1,301) as n`,
+      [t, posterUser.id]
+    );
+    const batch = await applicant('GET', `/api/threads/${t}/messages`);
+    assert.equal(batch.data.items.length, 300);
+    assert.equal((await applicant('GET', '/api/threads/unread')).data.unread, 1, 'message omitted by the 300-item cap remains unread');
+
     // A DM about a listing from someone who was not hired.
     const dm = await stranger('POST', '/api/threads', { userId: posterUser.id, kind: 'gigs', listingId: gig.data.item.id });
     assert.equal(dm.status, 201);

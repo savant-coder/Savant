@@ -393,8 +393,16 @@ router.get('/threads/:id/messages', asyncRoute(async (req, res) => {
   const after = req.query.after ? new Date(String(req.query.after)) : null;
   const { rows } = await pool.query(`select id,sender_id,body,created_at,read_at from public.messages where thread_id=$1
     ${after && !Number.isNaN(after.getTime()) ? 'and created_at > $2' : ''} order by created_at asc limit 300`, after && !Number.isNaN(after.getTime()) ? [t.id, after] : [t.id]);
-  // Opening the conversation marks the other person's messages as read (read receipts).
-  await pool.query('update public.messages set read_at=now() where thread_id=$1 and sender_id<>$2 and read_at is null', [t.id, req.user.id]);
+  // Mark only messages included in this response as read. The result is capped
+  // at 300 and may be filtered by "after", so updating the whole thread here
+  // would clear unread messages the client has not actually received.
+  const receivedIds = rows.filter(m => m.sender_id !== req.user.id).map(m => m.id);
+  if (receivedIds.length) {
+    await pool.query(
+      'update public.messages set read_at=now() where thread_id=$1 and id=any($2::uuid[]) and sender_id<>$3 and read_at is null',
+      [t.id, receivedIds, req.user.id]
+    );
+  }
   const { rows: seen } = await pool.query('select max(created_at) as at from public.messages where thread_id=$1 and sender_id=$2 and read_at is not null', [t.id, req.user.id]);
   res.json({ items: rows.map(m => ({ id: m.id, mine: m.sender_id === req.user.id, body: m.body, createdAt: m.created_at })), seenUpTo: seen[0].at });
 }));
