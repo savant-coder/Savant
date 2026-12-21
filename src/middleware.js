@@ -5,6 +5,7 @@
  */
 const config = require('./config');
 const { pool } = require('./db');
+const { verificationOf } = require('../shared/user-verification');
 
 /** Error type whose status code and message are safe to show the user. */
 class HttpError extends Error {
@@ -149,12 +150,7 @@ async function requireCaptcha(req, res, next) {
 /* ------------------------------ Authentication ------------------------------ */
 const USER_COLUMNS = 'id,name,email,role,college,course,city,bio,skills,monthly_budget,email_verified_at,created_at,last_login_at,avatar_id,headline,links,resume_id,verified_at,username,allow_dms,suspended_at';
 
-/** College-looking email domains count as verified students (e.g. .edu, .ac.in, .edu.in). */
-const COLLEGE_DOMAIN = /@([\w-]+\.)*(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/i;
-function verificationOf(u) {
-  if (u.verified_at || COLLEGE_DOMAIN.test(String(u.email || ''))) return 'verified';
-  return u.email_verified_at ? 'email' : null;
-}
+
 
 /** Shape of the user object sent to the browser (never includes the password hash). */
 function publicUser(u) {
