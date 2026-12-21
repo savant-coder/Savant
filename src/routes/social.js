@@ -15,7 +15,7 @@ const { HttpError, asyncRoute, assertValid, rateLimit, requireAdmin, publicUser,
 
 const router = express.Router();
 const REQUEST_TABLES = ['proposals', 'enquiries', 'tutoring_requests'];
-const isPdfBuffer = buf => Buffer.isBuffer(buf) && buf.length >= 8 && /^%PDF-\\d\\.\\d$/.test(buf.toString('ascii', 0, 8));
+const isPdfBuffer = buf => Buffer.isBuffer(buf) && buf.length >= 8 && /^%PDF-\d\.\d$/.test(buf.toString('ascii', 0, 8));
 
 /* ---------------------------------- CVs ---------------------------------- */
 const fileLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 40, key: req => `file:${req.user.id}`, message: 'Upload limit reached. Try again in an hour.' });
