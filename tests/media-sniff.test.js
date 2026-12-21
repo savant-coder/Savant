@@ -15,5 +15,5 @@ test('recognises a PNG only when the complete eight-byte signature matches', () 
 
 test('continues to recognise JPEG and WebP signatures', () => {
   assert.equal(sniff(Buffer.from([0xff, 0xd8, 0xff, 0x00])), 'image/jpeg');
-  assert.equal(sniff(Buffer.from('RIFF0000WEBP', 'ascii') + Buffer.from([0x00])), 'image/webp');
+  assert.equal(sniff(Buffer.concat([Buffer.from('RIFF0000WEBP', 'ascii'), Buffer.from([0x00])])), 'image/webp');
 });
