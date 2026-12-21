@@ -15,7 +15,7 @@
  * update; see attachImages() which resources.js calls.
  */
 const express = require('express');
-const { pool } = require('../db');
+const { pool, withTransaction } = require('../db');
 const { HttpError, asyncRoute, rateLimit, publicUser, USER_COLUMNS } = require('../middleware');
 
 const router = express.Router();
@@ -64,15 +64,24 @@ router.delete('/media/:id', asyncRoute(async (req, res) => {
 
 router.put('/profile/avatar', asyncRoute(async (req, res) => {
   const mediaId = req.body && req.body.mediaId ? String(req.body.mediaId) : null;
-  if (mediaId) {
-    const { rowCount } = await pool.query('select 1 from public.media where id=$1 and owner_id=$2', [mediaId, req.user.id]);
-    if (!rowCount) throw new HttpError(400, 'Upload the photo first.');
-    await pool.query("update public.media set target_kind='avatar', target_id=$2 where id=$1", [mediaId, req.user.id]);
-  }
-  // Remove the previous avatar file.
-  await pool.query("delete from public.media where owner_id=$1 and target_kind='avatar' and id is distinct from $2", [req.user.id, mediaId]);
-  const { rows } = await pool.query(`update public.users set avatar_id=$1,updated_at=now() where id=$2 returning ${USER_COLUMNS}`, [mediaId, req.user.id]);
-  res.json({ user: publicUser(rows[0]) });
+  const user = await withTransaction(async client => {
+    // Serialize avatar changes for this account and prevent a listing photo
+    // from being reassigned while another request is attaching it.
+    await client.query('select id from public.users where id=$1 for update', [req.user.id]);
+    if (mediaId) {
+      const { rowCount } = await client.query(
+        "select 1 from public.media where id=$1 and owner_id=$2 and (target_id is null or (target_kind='avatar' and target_id=$2)) for update",
+        [mediaId, req.user.id]
+      );
+      if (!rowCount) throw new HttpError(400, 'Upload an unused photo first.');
+      await client.query("update public.media set target_kind='avatar', target_id=$2 where id=$1", [mediaId, req.user.id]);
+    }
+    // Remove the previous avatar file and update the profile atomically.
+    await client.query("delete from public.media where owner_id=$1 and target_kind='avatar' and id is distinct from $2", [req.user.id, mediaId]);
+    const { rows } = await client.query(`update public.users set avatar_id=$1,updated_at=now() where id=$2 returning ${USER_COLUMNS}`, [mediaId, req.user.id]);
+    return rows[0];
+  });
+  res.json({ user: publicUser(user) });
 }));
 
 /**

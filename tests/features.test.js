@@ -322,6 +322,14 @@ if (!process.env.TEST_DATABASE_URL) {
     const img = await fetch(`${base}/api/media/${ids[2]}`, { headers: { cookie: owner.cookie() } });
     assert.equal(img.headers.get('content-type'), 'image/webp');
 
+    const attachedPhotoAsAvatar = await owner('PUT', '/api/profile/avatar', { mediaId: ids[0] });
+    assert.equal(attachedPhotoAsAvatar.status, 400, 'a listing photo cannot be reassigned as an avatar');
+    const { rows: stillAttached } = await pool.query(
+      "select target_kind,target_id from public.media where id=$1", [ids[0]]
+    );
+    assert.equal(stillAttached[0].target_kind, 'products');
+    assert.equal(stillAttached[0].target_id, made.data.item.id);
+
     const avatar = await owner('PUT', '/api/profile/avatar', { mediaId: ids[4] });
     assert.equal(avatar.data.user.avatarUrl, `/api/media/${ids[4]}`);
     assert.equal((await other('PUT', '/api/profile/avatar', { mediaId: ids[5] })).status, 400, "cannot use another user's photo as avatar");
