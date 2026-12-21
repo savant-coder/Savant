@@ -207,6 +207,14 @@
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   };
 
+  /** Reject dates that JavaScript would otherwise normalize (for example, February 30). */
+  function isValidCalendarDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }
+
   /**
    * Validate one field value. Returns an error message, or '' when valid.
    * `all` holds the whole form so rules such as "matches" can compare fields.
@@ -230,7 +238,7 @@
         break;
       }
       case 'date': {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) return 'Choose a valid date.';
+        if (!isValidCalendarDate(value)) return 'Choose a valid date.';
         if (field.notPast && mode === 'create' && value < todayISO()) return `${field.label} cannot be in the past.`;
         if (field.notFuture && value > todayISO()) return `${field.label} cannot be in the future.`;
         break;
