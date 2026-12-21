@@ -21,6 +21,13 @@ const { HttpError, asyncRoute, rateLimit, publicUser, USER_COLUMNS } = require('
 const router = express.Router();
 const MAX_BYTES = 1600000;
 const MAX_PER_LISTING = 5;
+const MAX_IMAGE_DIMENSION = 12000;
+
+/** Accept only plausible positive integer pixel dimensions from upload metadata. */
+function imageDimension(value) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 && n <= MAX_IMAGE_DIMENSION ? n : null;
+}
 
 /** Identify the image type from its first bytes; never trust the client's header. */
 function sniff(buf) {
@@ -37,8 +44,8 @@ router.post('/media', uploadLimiter, express.raw({ type: ['image/*', 'applicatio
   if (!Buffer.isBuffer(buf) || !buf.length) throw new HttpError(400, 'Choose an image to upload.');
   const mime = sniff(buf);
   if (!mime) throw new HttpError(415, 'Only JPG, PNG or WebP images are allowed.');
-  const width = Number(req.get('x-image-width')) || null;
-  const height = Number(req.get('x-image-height')) || null;
+  const width = imageDimension(req.get('x-image-width'));
+  const height = imageDimension(req.get('x-image-height'));
   // Tidy up uploads that were never attached to anything (abandoned forms).
   await pool.query("delete from public.media where owner_id=$1 and target_id is null and created_at < now() - interval '1 day'", [req.user.id]);
   const { rows } = await pool.query(
@@ -98,4 +105,4 @@ async function attachImages(client, { kind, targetId, userId, ids }) {
   }
 }
 
-module.exports = { router, attachImages, MAX_PER_LISTING };
+module.exports = { router, attachImages, MAX_PER_LISTING, imageDimension, MAX_IMAGE_DIMENSION };
