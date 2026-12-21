@@ -209,7 +209,13 @@ router.patch('/requests/:source/:id', asyncRoute(async (req, res) => {
   if (request.status !== 'Pending') throw new HttpError(409, `This request was already ${request.status.toLowerCase()}.`);
   const reason = status === 'Declined' ? String((req.body && req.body.reason) || '').slice(0, 300) : '';
   const threadId = await withTransaction(async client => {
-    await client.query(`update public.${source} set status=$1,responded_at=now(),decline_reason=$2 where id=$3`, [status, reason, id]);
+    // Claim the pending request atomically. Two overlapping responses can both
+    // pass the earlier read, but only one may transition the row from Pending.
+    const changed = await client.query(
+      `update public.${source} set status=$1,responded_at=now(),decline_reason=$2 where id=$3 and status='Pending'`,
+      [status, reason, id]
+    );
+    if (!changed.rowCount) throw new HttpError(409, 'This request was already responded to.');
     if (status !== 'Accepted') return null;
     // Accepted commercial requests get one participant-bound payment arrangement.
     if (['gigs','products','tutors'].includes(request.kind)) {
