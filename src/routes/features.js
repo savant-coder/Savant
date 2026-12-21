@@ -193,9 +193,15 @@ router.patch('/requests/:source/:id', asyncRoute(async (req, res) => {
     if (!isOwner && !isSender) throw new HttpError(403, 'Only the two people involved can complete this.');
     if (request.status !== 'Accepted') throw new HttpError(409, 'Only accepted requests can be marked complete.');
     if (request.completed_at) throw new HttpError(409, 'This was already marked complete.');
-    await pool.query(`update public.${source} set completed_at=now() where id=$1`, [id]);
-    if (request.kind === 'gigs') await pool.query("update public.gigs set status='Completed',updated_at=now() where id=$1", [request.listing_id]);
-    if (request.kind === 'products') await pool.query("update public.products set status='Sold',updated_at=now() where id=$1", [request.listing_id]);
+    await withTransaction(async client => {
+      const completed = await client.query(
+        `update public.${source} set completed_at=now() where id=$1 and status='Accepted' and completed_at is null returning id`,
+        [id]
+      );
+      if (!completed.rowCount) throw new HttpError(409, 'This was already marked complete.');
+      if (request.kind === 'gigs') await client.query("update public.gigs set status='Completed',updated_at=now() where id=$1", [request.listing_id]);
+      if (request.kind === 'products') await client.query("update public.products set status='Sold',updated_at=now() where id=$1", [request.listing_id]);
+    });
     return res.json({ ok: true, status: 'Accepted', completed: true });
   }
 
