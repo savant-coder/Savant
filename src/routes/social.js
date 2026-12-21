@@ -15,6 +15,7 @@ const { HttpError, asyncRoute, assertValid, rateLimit, requireAdmin, publicUser,
 
 const router = express.Router();
 const REQUEST_TABLES = ['proposals', 'enquiries', 'tutoring_requests'];
+const isPdfBuffer = buf => Buffer.isBuffer(buf) && buf.length >= 8 && /^%PDF-\\d\\.\\d$/.test(buf.toString('ascii', 0, 8));
 
 /* ---------------------------------- CVs ---------------------------------- */
 const fileLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 40, key: req => `file:${req.user.id}`, message: 'Upload limit reached. Try again in an hour.' });
@@ -22,7 +23,7 @@ const fileLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 40, key: req => `
 router.post('/files', fileLimiter, express.raw({ type: ['application/pdf', 'application/octet-stream'], limit: 2100000 }), asyncRoute(async (req, res) => {
   const buf = req.body;
   if (!Buffer.isBuffer(buf) || !buf.length) throw new HttpError(400, 'Choose a PDF to upload.');
-  if (buf.toString('ascii', 0, 5) !== '%PDF-') throw new HttpError(415, 'CVs must be PDF files.');
+  if (!isPdfBuffer(buf)) throw new HttpError(415, 'CVs must be valid PDF files.');
   const name = String(req.get('x-file-name') || 'CV.pdf').replace(/[^\w .()-]/g, '').slice(0, 120) || 'CV.pdf';
   const { rows } = await pool.query('insert into public.files(owner_id,name,mime,bytes,size) values($1,$2,$3,$4,$5) returning id,name,size,created_at',
     [req.user.id, name.toLowerCase().endsWith('.pdf') ? name : `${name}.pdf`, 'application/pdf', buf, buf.length]);
