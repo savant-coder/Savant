@@ -455,6 +455,10 @@ if (!process.env.TEST_DATABASE_URL) {
     assert.equal((await a('GET', '/api/friends')).data.friends.length, 1);
     assert.equal((await b('DELETE', `/api/friends/${ua.id}`)).data.status, 'none');
     assert.equal((await a('POST', `/api/threads/${dm.data.id}/messages`, { body: 'hello?' })).status, 403, 'unfriended: blocked again');
+    await b('POST', `/api/blocks/${ua.id}`);
+    const blockedProfile = await a('GET', `/api/users/${ub.id}`);
+    assert.equal(blockedProfile.data.blocked, false, 'blocked remains the viewer-owned block flag');
+    assert.equal(blockedProfile.data.canMessage, false, 'a recipient-side block prevents messaging');
   });
 
   test('security: cross-site writes and non-JSON bodies are rejected', async () => {
