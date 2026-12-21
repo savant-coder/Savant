@@ -17,6 +17,7 @@ const { pool } = require('../db');
 const { HttpError, asyncRoute, assertValid, verificationOf } = require('../middleware');
 const { withTransaction } = require('../db');
 const { attachImages } = require('./media');
+const { visibility } = require('../../shared/resource-visibility');
 
 const router = express.Router();
 
@@ -59,12 +60,7 @@ function selectSql(kind, def, where) {
   return `select t.*, ${extras.join(', ')} from public.${def.table} t join public.users u on u.id=t.owner_id where ${where}`;
 }
 
-/** Visibility rules: private finance, moderation for opportunities/competitions. */
-function visibility(kind, def, user) {
-  if (def.private) return 't.owner_id=$1';
-  if (def.moderated && user.role !== 'admin') return "(t.status='Approved' or t.owner_id=$1)";
-  return 'true';
-}
+
 
 const ORDER = {
   opportunities: 't.deadline asc', competitions: 't.deadline asc',
