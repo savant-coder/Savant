@@ -24,6 +24,7 @@ const express = require('express');
 const { pool, withTransaction } = require('../db');
 const { asyncRoute, HttpError, requireAdmin, rateLimit } = require('../middleware');
 const complaints = require('./payments-complaints');
+const { ticketSla } = require('../../shared/ticket-sla');
 
 const router = express.Router();
 const CATEGORIES = complaints.complaintCategories;
@@ -63,17 +64,6 @@ async function ownTicket(id, user, client = pool) {
   return t;
 }
 
-/** Service-level status for a ticket. */
-function sla(t, firstStaffAt) {
-  const created = new Date(t.created_at).getTime();
-  const ackDue = created + ACK_HOURS * 3600000, resolveDue = created + RESOLVE_DAYS * 86400000;
-  const closed = ['Resolved', 'Rejected'].includes(t.status);
-  return {
-    acknowledgeBy: new Date(ackDue), resolveBy: new Date(resolveDue),
-    acknowledged: Boolean(firstStaffAt) || t.status !== 'Submitted',
-    overdue: !closed && (Date.now() > resolveDue || (t.status === 'Submitted' && !firstStaffAt && Date.now() > ackDue))
-  };
-}
 
 const present = t => ({
   id: t.id, reference: t.reference, category: t.category, subject: t.subject, description: t.description, urgency: t.urgency,
