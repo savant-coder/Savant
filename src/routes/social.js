@@ -14,6 +14,7 @@ const { pool } = require('../db');
 const { HttpError, asyncRoute, assertValid, rateLimit, requireAdmin, publicUser, USER_COLUMNS, verificationOf } = require('../middleware');
 
 const router = express.Router();
+const { safePdfFilename } = require('../../shared/file-names');
 const REQUEST_TABLES = ['proposals', 'enquiries', 'tutoring_requests'];
 
 /* ---------------------------------- CVs ---------------------------------- */
@@ -23,7 +24,7 @@ router.post('/files', fileLimiter, express.raw({ type: ['application/pdf', 'appl
   const buf = req.body;
   if (!Buffer.isBuffer(buf) || !buf.length) throw new HttpError(400, 'Choose a PDF to upload.');
   if (buf.toString('ascii', 0, 5) !== '%PDF-') throw new HttpError(415, 'CVs must be PDF files.');
-  const name = String(req.get('x-file-name') || 'CV.pdf').replace(/[^\w .()-]/g, '').slice(0, 120) || 'CV.pdf';
+  const name = safePdfFilename(req.get('x-file-name'));
   const { rows } = await pool.query('insert into public.files(owner_id,name,mime,bytes,size) values($1,$2,$3,$4,$5) returning id,name,size,created_at',
     [req.user.id, name.toLowerCase().endsWith('.pdf') ? name : `${name}.pdf`, 'application/pdf', buf, buf.length]);
   res.status(201).json({ file: { ...rows[0], url: `/api/files/${rows[0].id}` } });
