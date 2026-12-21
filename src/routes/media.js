@@ -21,13 +21,7 @@ const { HttpError, asyncRoute, rateLimit, publicUser, USER_COLUMNS } = require('
 const router = express.Router();
 const MAX_BYTES = 1600000;
 const MAX_PER_LISTING = 5;
-const MAX_IMAGE_DIMENSION = 12000;
-
-/** Accept only plausible positive integer pixel dimensions from upload metadata. */
-function imageDimension(value) {
-  const n = Number(value);
-  return Number.isSafeInteger(n) && n > 0 && n <= MAX_IMAGE_DIMENSION ? n : null;
-}
+const { imageDimension, MAX_IMAGE_DIMENSION } = require('../../shared/image-dimensions');
 
 /** Identify the image type from its first bytes; never trust the client's header. */
 function sniff(buf) {
@@ -105,4 +99,4 @@ async function attachImages(client, { kind, targetId, userId, ids }) {
   }
 }
 
-module.exports = { router, attachImages, MAX_PER_LISTING, imageDimension, MAX_IMAGE_DIMENSION };
+module.exports = { router, attachImages, MAX_PER_LISTING };
