@@ -19,6 +19,7 @@ const { withTransaction } = require('../db');
 const { attachImages } = require('./media');
 
 const router = express.Router();
+const { toDateString } = require('../../shared/date-format');
 
 /** Kinds where an administrator may edit or delete other people's records. */
 const ADMIN_MANAGED = ['opportunities', 'competitions', 'posts', 'gigs', 'products', 'tutors', 'startups'];
@@ -89,7 +90,7 @@ function present(kind, row) {
   }
   return out;
 }
-const toDateString = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 
 async function findOne(kind, id, user) {
   const def = definitionFor(kind);
