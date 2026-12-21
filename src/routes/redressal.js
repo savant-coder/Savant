@@ -24,6 +24,7 @@ const express = require('express');
 const { pool, withTransaction } = require('../db');
 const { asyncRoute, HttpError, requireAdmin, rateLimit } = require('../middleware');
 const complaints = require('./payments-complaints');
+const { ticketSla } = require('../../shared/ticket-sla');
 
 const router = express.Router();
 const CATEGORIES = complaints.complaintCategories;
@@ -63,17 +64,6 @@ async function ownTicket(id, user, client = pool) {
   return t;
 }
 
-/** Service-level status for a ticket. */
-function sla(t, firstStaffAt) {
-  const created = new Date(t.created_at).getTime();
-  const ackDue = created + ACK_HOURS * 3600000, resolveDue = created + RESOLVE_DAYS * 86400000;
-  const closed = ['Resolved', 'Rejected'].includes(t.status);
-  return {
-    acknowledgeBy: new Date(ackDue), resolveBy: new Date(resolveDue),
-    acknowledged: Boolean(firstStaffAt) || t.status !== 'Submitted',
-    overdue: !closed && (Date.now() > resolveDue || (t.status === 'Submitted' && !firstStaffAt && Date.now() > ackDue))
-  };
-}
 
 const present = t => ({
   id: t.id, reference: t.reference, category: t.category, subject: t.subject, description: t.description, urgency: t.urgency,
@@ -128,7 +118,7 @@ router.get('/support/tickets', asyncRoute(async (req, res) => {
     `select c.*, (select max(created_at) from public.complaint_messages m where m.complaint_id=c.id) as last_message_at,
        (select count(*)::int from public.complaint_messages m where m.complaint_id=c.id and m.is_staff) as staff_replies
      from public.complaints c where c.user_id=$1 order by c.updated_at desc limit 100`, [req.user.id]);
-  res.json({ tickets: rows.map(t => ({ ...present(t), staffReplies: t.staff_replies, lastMessageAt: t.last_message_at, sla: sla(t, t.staff_replies ? t.last_message_at : null) })) });
+  res.json({ tickets: rows.map(t => ({ ...present(t), staffReplies: t.staff_replies, lastMessageAt: t.last_message_at, sla: ticketSla(t, t.staff_replies ? t.last_message_at : null) })) });
 }));
 
 router.get('/support/tickets/:id', asyncRoute(async (req, res) => {
@@ -143,7 +133,7 @@ router.get('/support/tickets/:id', asyncRoute(async (req, res) => {
   ]);
   const firstStaff = messages.rows.find(m => m.is_staff);
   res.json({
-    ticket: { ...present(t), hasAttachment: attachment.rowCount > 0, sla: sla(t, firstStaff && firstStaff.created_at), canEscalate: !staff && ['Resolved', 'Rejected'].includes(t.status) && t.escalations < MAX_ESCALATIONS },
+    ticket: { ...present(t), hasAttachment: attachment.rowCount > 0, sla: ticketSla(t, firstStaff && firstStaff.created_at), canEscalate: !staff && ['Resolved', 'Rejected'].includes(t.status) && t.escalations < MAX_ESCALATIONS },
     timeline: history.rows.map(h => ({ from: h.from_status, to: h.to_status, at: h.created_at, byStaff: h.by_staff, ...(staff ? { actor: h.actor, internalNote: h.internal_note } : {}) })),
     messages: messages.rows.map(m => ({ id: m.id, body: m.body, staff: m.is_staff, author: m.author, at: m.created_at }))
   });
@@ -215,7 +205,7 @@ router.get('/support/admin/tickets', requireAdmin, asyncRoute(async (req, res) =
   const { rows: score } = await pool.query("select round(avg(satisfaction)::numeric, 1)::float as avg, count(satisfaction)::int as n from public.complaints");
   res.json({
     counts: Object.fromEntries(counts.map(r => [r.status, r.n])), satisfaction: score[0],
-    tickets: rows.map(t => ({ ...present(t), student: t.student, studentEmail: t.student_email, messages: t.message_count, sla: sla(t, t.first_staff_at) }))
+    tickets: rows.map(t => ({ ...present(t), student: t.student, studentEmail: t.student_email, messages: t.message_count, sla: ticketSla(t, t.first_staff_at) }))
   });
 }));
 
