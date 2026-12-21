@@ -87,7 +87,7 @@ async function attachImages(client, { kind, targetId, userId, ids }) {
   if (unique.length > MAX_PER_LISTING) throw new HttpError(400, `You can add up to ${MAX_PER_LISTING} photos.`);
   if (unique.length) {
     const { rows } = await client.query(
-      'select id from public.media where id=any($1::uuid[]) and owner_id=$2 and (target_id is null or (target_kind=$3 and target_id=$4))',
+      'select id from public.media where id=any($1::uuid[]) and owner_id=$2 and (target_id is null or (target_kind=$3 and target_id=$4)) for update',
       [unique, userId, kind, targetId]
     );
     if (rows.length !== unique.length) throw new HttpError(400, 'One of the photos could not be found. Please upload it again.');
