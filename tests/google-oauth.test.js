@@ -105,6 +105,25 @@ if (!process.env.TEST_DATABASE_URL) {
     return v.data.user;
   }
 
+  test('concurrent email verification consumes a one-time code only once', async () => {
+    const email = `oauth-${runId}-otp-race@example.test`;
+    created.push(email);
+    const issuer = client();
+    const issued = await issuer('POST', '/api/auth/register', {
+      name: 'OTP Race User', email, college: 'College', course: 'B.Tech', city: 'Pune',
+      password: PASSWORD, confirmPassword: PASSWORD, captchaToken: CAPTCHA
+    });
+    assert.equal(issued.status, 202, JSON.stringify(issued.data));
+    const [first, second] = await Promise.all([
+      client()('POST', '/api/auth/verify-email', { email, code: issued.data.devCode }),
+      client()('POST', '/api/auth/verify-email', { email, code: issued.data.devCode })
+    ]);
+    assert.deepEqual([first.status, second.status].sort(), [201, 400]);
+    assert.match((first.status === 400 ? first : second).data.error, /No active code/);
+    const count = await pool.query('select count(*)::int as n from public.users where email=$1', [email]);
+    assert.equal(count.rows[0].n, 1);
+  });
+
   test('Google login creates a verified Gmail account once and signs it in again', async () => {
     const email = `oauth-${runId}@gmail.com`; created.push(email);
     const call = client();

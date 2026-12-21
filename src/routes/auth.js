@@ -71,17 +71,27 @@ async function issueCode({ email, name, purpose, payload = {} }) {
 /** Check a submitted code. Returns the stored row on success, throws a friendly HttpError otherwise. */
 async function consumeCode(email, purpose, code) {
   if (!/^\d{6}$/.test(String(code || ''))) throw new HttpError(400, 'Enter the 6-digit code from your email.');
-  const { rows } = await pool.query('select * from public.email_codes where email=$1 and purpose=$2', [email, purpose]);
-  const row = rows[0];
-  if (!row) throw new HttpError(400, 'No active code for this email. Request a new one.');
-  if (new Date(row.expires_at) < new Date()) throw new HttpError(400, 'This code has expired. Request a new one.', { expired: true });
-  if (row.attempts >= config.codes.maxAttempts) throw new HttpError(429, 'Too many wrong attempts. Request a new code.', { expired: true });
-  if (!sameHash(row.code_hash, hashCode(String(code)))) {
-    await pool.query('update public.email_codes set attempts=attempts+1 where id=$1', [row.id]);
-    const left = config.codes.maxAttempts - row.attempts - 1;
-    throw new HttpError(400, left > 0 ? `Incorrect code. ${left} attempt${left === 1 ? '' : 's'} left.` : 'Too many wrong attempts. Request a new code.', { expired: left <= 0 });
-  }
-  return row;
+  const outcome = await withTransaction(async client => {
+    const { rows } = await client.query(
+      'select * from public.email_codes where email=$1 and purpose=$2 for update',
+      [email, purpose]
+    );
+    const row = rows[0];
+    if (!row) return { error: new HttpError(400, 'No active code for this email. Request a new one.') };
+    if (new Date(row.expires_at) < new Date()) return { error: new HttpError(400, 'This code has expired. Request a new one.', { expired: true }) };
+    if (row.attempts >= config.codes.maxAttempts) return { error: new HttpError(429, 'Too many wrong attempts. Request a new code.', { expired: true }) };
+    if (!sameHash(row.code_hash, hashCode(String(code)))) {
+      await client.query('update public.email_codes set attempts=attempts+1 where id=$1', [row.id]);
+      const left = config.codes.maxAttempts - row.attempts - 1;
+      return { error: new HttpError(400, left > 0 ? `Incorrect code. ${left} attempt${left === 1 ? '' : 's'} left.` : 'Too many wrong attempts. Request a new code.', { expired: left <= 0 }) };
+    }
+    // Consume under the same row lock as validation so a code cannot be used
+    // by two concurrent verification or password-reset requests.
+    await client.query('delete from public.email_codes where id=$1', [row.id]);
+    return { row };
+  });
+  if (outcome.error) throw outcome.error;
+  return outcome.row;
 }
 
 /** Log the user in: regenerate the session id (prevents fixation) and store userId. */
@@ -143,7 +153,6 @@ router.post('/verify-email', authLimiter, asyncRoute(async (req, res) => {
   const role = config.adminEmails.includes(email) ? 'admin' : 'student';
 
   const user = await withTransaction(async client => {
-    await client.query('delete from public.email_codes where id=$1', [row.id]);
     try {
       const { rows } = await client.query(
         `insert into public.users(name,email,password_hash,college,course,city,role,email_verified_at,last_login_at,google_sub)
@@ -230,7 +239,6 @@ router.post('/reset-password', authLimiter, asyncRoute(async (req, res) => {
   const row = await consumeCode(email, 'reset', req.body.code);
   const passwordHash = await bcrypt.hash(values.password, BCRYPT_ROUNDS);
   const user = await withTransaction(async client => {
-    await client.query('delete from public.email_codes where id=$1', [row.id]);
     const { rows } = await client.query('update public.users set password_hash=$1,failed_login_count=0,locked_until=null,updated_at=now() where email=$2 returning *', [passwordHash, email]);
     if (!rows[0]) throw new HttpError(400, 'Account not found.');
     // Sign out every existing session for this account.
