@@ -149,6 +149,7 @@ function badgesFor(user, s) {
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_.]{1,18}[a-z0-9])$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cleanUsername = v => String(v || '').trim().replace(/^@/, '').toLowerCase();
+const validUserId = value => UUID_RE.test(String(value || ''));
 
 router.put('/profile/username', asyncRoute(async (req, res) => {
   const username = cleanUsername(req.body && req.body.username);
@@ -415,13 +416,19 @@ router.post('/threads/:id/messages', msgLimiter, asyncRoute(async (req, res) => 
 
 /* -------------------------------- Blocking -------------------------------- */
 router.post('/blocks/:userId', asyncRoute(async (req, res) => {
-  if (req.params.userId === req.user.id) throw new HttpError(400, 'You cannot block yourself.');
-  await pool.query('insert into public.blocks(blocker_id,blocked_id) values($1,$2) on conflict do nothing', [req.user.id, req.params.userId]);
+  const other = String(req.params.userId);
+  if (!validUserId(other)) throw new HttpError(404, 'User not found.');
+  if (other === req.user.id) throw new HttpError(400, 'You cannot block yourself.');
+  const { rowCount } = await pool.query('select 1 from public.users where id=$1', [other]);
+  if (!rowCount) throw new HttpError(404, 'User not found.');
+  await pool.query('insert into public.blocks(blocker_id,blocked_id) values($1,$2) on conflict do nothing', [req.user.id, other]);
   res.json({ ok: true, blocked: true });
 }));
 router.delete('/blocks/:userId', asyncRoute(async (req, res) => {
-  await pool.query('delete from public.blocks where blocker_id=$1 and blocked_id=$2', [req.user.id, req.params.userId]);
+  const other = String(req.params.userId);
+  if (!validUserId(other)) throw new HttpError(404, 'User not found.');
+  await pool.query('delete from public.blocks where blocker_id=$1 and blocked_id=$2', [req.user.id, other]);
   res.json({ ok: true, blocked: false });
 }));
 
-module.exports = { router, ensureThread, isBlocked, activityStats };
+module.exports = { router, ensureThread, isBlocked, activityStats, validUserId };
