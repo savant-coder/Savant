@@ -343,6 +343,18 @@ if (!process.env.TEST_DATABASE_URL) {
 
     const gig = await poster('POST', '/api/gigs', { title: 'Design a fest poster', category: 'Design', budget: 1500, location: 'Remote', description: 'A3 poster for the cultural fest, two rounds of edits.', requiresResume: true, requiredSkills: 'Figma, Illustrator' });
     assert.equal(gig.status, 201, JSON.stringify(gig.data));
+
+    // Competing owner responses must not overwrite one another.
+    const raceGig = await poster('POST', '/api/gigs', { title: 'Prepare event slides', category: 'Design', budget: 900, location: 'Remote', description: 'Prepare a short slide deck for an event.' });
+    const raceRequest = await stranger('POST', '/api/requests', { kind: 'gigs', targetId: raceGig.data.item.id, message: 'I can prepare the deck.', detail: '900' });
+    assert.equal(raceRequest.status, 201);
+    const decisions = await Promise.all([
+      poster('PATCH', `/api/requests/proposals/${raceRequest.data.item.id}`, { status: 'Accepted' }),
+      poster('PATCH', `/api/requests/proposals/${raceRequest.data.item.id}`, { status: 'Declined', reason: 'Filled elsewhere' })
+    ]);
+    assert.deepEqual(decisions.map(x => x.status).sort(), [200, 409], 'only one concurrent response can win');
+    const finalRaceRequest = (await poster('GET', '/api/inbox')).data.received.find(x => x.id === raceRequest.data.item.id);
+    assert.ok(['Accepted', 'Declined'].includes(finalRaceRequest.status));
     assert.equal(gig.data.item.requiresResume, true);
     assert.equal(gig.data.item.requiredSkills, 'Figma, Illustrator');
 
