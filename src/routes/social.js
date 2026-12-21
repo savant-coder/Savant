@@ -149,6 +149,7 @@ function badgesFor(user, s) {
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_.]{1,18}[a-z0-9])$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cleanUsername = v => String(v || '').trim().replace(/^@/, '').toLowerCase();
+const validFriendUserId = value => UUID_RE.test(String(value || ''));
 
 router.put('/profile/username', asyncRoute(async (req, res) => {
   const username = cleanUsername(req.body && req.body.username);
@@ -196,7 +197,8 @@ const friendLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 60, key: req =>
 /** Send a request, or accept one they already sent you. */
 router.post('/friends/:userId', friendLimiter, asyncRoute(async (req, res) => {
   const other = String(req.params.userId);
-  if (!UUID_RE.test(other) || other === req.user.id) throw new HttpError(400, 'Choose someone else.');
+  if (!validFriendUserId(other)) throw new HttpError(404, 'User not found.');
+  if (other === req.user.id) throw new HttpError(400, 'Choose someone else.');
   const { rowCount } = await pool.query('select 1 from public.users where id=$1', [other]);
   if (!rowCount) throw new HttpError(404, 'This account no longer exists.');
   if (await isBlocked(req.user.id, other)) throw new HttpError(403, 'You cannot add this person.');
@@ -211,7 +213,9 @@ router.post('/friends/:userId', friendLimiter, asyncRoute(async (req, res) => {
 
 /** Remove a friend, cancel your request, or decline theirs. */
 router.delete('/friends/:userId', asyncRoute(async (req, res) => {
-  await pool.query('delete from public.friendships where (requester_id=$1 and addressee_id=$2) or (requester_id=$2 and addressee_id=$1)', [req.user.id, req.params.userId]);
+  const other = String(req.params.userId);
+  if (!validUserId(other)) throw new HttpError(404, 'User not found.');
+  await pool.query('delete from public.friendships where (requester_id=$1 and addressee_id=$2) or (requester_id=$2 and addressee_id=$1)', [req.user.id, other]);
   res.json({ status: 'none' });
 }));
 
@@ -424,4 +428,4 @@ router.delete('/blocks/:userId', asyncRoute(async (req, res) => {
   res.json({ ok: true, blocked: false });
 }));
 
-module.exports = { router, ensureThread, isBlocked, activityStats };
+module.exports = { router, ensureThread, isBlocked, activityStats, validFriendUserId };
