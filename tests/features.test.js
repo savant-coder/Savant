@@ -366,6 +366,14 @@ if (!process.env.TEST_DATABASE_URL) {
     assert.equal((await fetch(`${base}${received.resume.url}`, { headers: { cookie: poster.cookie() } })).status, 200, 'poster can open the CV');
     assert.equal((await fetch(`${base}${received.resume.url}`, { headers: { cookie: stranger.cookie() } })).status, 404, 'strangers cannot');
 
+    // A poster's access to an applicant's CV ends when the application is declined.
+    const secondGig = await poster('POST', '/api/gigs', { title: 'Prepare event slides', category: 'Design', budget: 900, location: 'Remote', description: 'Create a concise event presentation.', requiresResume: true });
+    const secondApplication = await applicant('POST', '/api/requests', { kind: 'gigs', targetId: secondGig.data.item.id, message: 'I can prepare the slides.', detail: '900', resumeId: cv.id });
+    assert.equal(secondApplication.status, 201);
+    assert.equal((await fetch(`${base}/api/files/${cv.id}`, { headers: { cookie: poster.cookie() } })).status, 200, 'poster can access a CV while the application is pending');
+    assert.equal((await poster('PATCH', `/api/requests/proposals/${secondApplication.data.item.id}`, { status: 'Declined', reason: 'Role filled.' })).status, 200);
+    assert.equal((await fetch(`${base}/api/files/${cv.id}`, { headers: { cookie: poster.cookie() } })).status, 404, 'declining an application revokes the poster\'s CV access');
+
     assert.equal((await applicant('PATCH', `/api/requests/proposals/${sent.data.item.id}`, { status: 'Completed' })).status, 409, 'cannot complete before acceptance');
     const accepted = await poster('PATCH', `/api/requests/proposals/${sent.data.item.id}`, { status: 'Accepted' });
     assert.ok(accepted.data.threadId, 'accepting opens a chat');
