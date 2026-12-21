@@ -70,7 +70,7 @@ async function issueCode({ email, name, purpose, payload = {} }) {
 
 /** Check a submitted code. Returns the stored row on success, throws a friendly HttpError otherwise. */
 async function consumeCode(email, purpose, code) {
-  if (!/^\\d{6}$/.test(String(code || ''))) throw new HttpError(400, 'Enter the 6-digit code from your email.');
+  if (!/^\d{6}$/.test(String(code || ''))) throw new HttpError(400, 'Enter the 6-digit code from your email.');
   const outcome = await withTransaction(async client => {
     const { rows } = await client.query(
       'select * from public.email_codes where email=$1 and purpose=$2 for update',
