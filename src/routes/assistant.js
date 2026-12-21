@@ -13,7 +13,7 @@
  *   POST   /api/assistant/actions/:id/cancel            discard a draft
  */
 const express = require('express');
-const { pool } = require('../db');
+const { pool, withTransaction } = require('../db');
 const { asyncRoute, HttpError, requireAdmin } = require('../middleware');
 const ai = require('../services/ai/provider');
 const tools = require('../services/ai/tools');
@@ -319,44 +319,71 @@ async function ownAction(id, userId) {
  * and success is reported only after the database insert succeeded.
  */
 router.post('/assistant/actions/:id/confirm', asyncRoute(async (req, res) => {
-  const action = await ownAction(req.params.id, req.user.id);
-  if (action.status === 'confirmed') return res.json({ action: presentAction(action), duplicate: true });
-  if (action.status !== 'pending') throw new HttpError(409, `This draft was ${action.status}.`);
-  if (new Date(action.expires_at) < new Date()) {
-    await pool.query("update public.ai_pending_actions set status='expired', decided_at=now() where id=$1 and status='pending'", [action.id]);
-    throw new HttpError(409, 'This draft expired. Ask Savant AI to prepare it again.');
-  }
-  const wait = hit(`c:${req.user.id}`, 3600 * 1000, limits.confirmsPerHour);
-  if (wait) throw new HttpError(429, 'Please wait before submitting another complaint.');
-
-  let out;
-  try {
-    out = await redressal.createTicket(req.user.id, { ...action.payload, confirm: true, idempotencyKey: `assistant-${action.id}` });
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 400) {
-      await pool.query("update public.ai_pending_actions set status='failed', result=$2, decided_at=now() where id=$1", [action.id, { error: error.message }]);
+  assertId(req.params.id, 'Draft');
+  const outcome = await withTransaction(async client => {
+    const { rows } = await client.query(
+      'select * from public.ai_pending_actions where id=$1 and user_id=$2 for update',
+      [req.params.id, req.user.id]
+    );
+    const action = rows[0];
+    if (!action) throw new HttpError(404, 'Draft not found.');
+    if (action.status === 'confirmed') return { action, duplicate: true };
+    if (action.status !== 'pending') throw new HttpError(409, `This draft was ${action.status}.`);
+    if (new Date(action.expires_at) < new Date()) {
+      await client.query("update public.ai_pending_actions set status='expired', decided_at=now() where id=$1", [action.id]);
+      return { error: new HttpError(409, 'This draft expired. Ask Savant AI to prepare it again.') };
     }
-    throw error;
-  }
-  const result = { reference: out.t.reference, complaintStatus: out.t.status, ticketId: out.t.id };
-  const { rows } = await pool.query("update public.ai_pending_actions set status='confirmed', result=$2, decided_at=now() where id=$1 and status='pending' returning *", [action.id, result]);
-  const updated = rows[0] || (await ownAction(action.id, req.user.id));
-  if (rows[0]) {
-    await pool.query("insert into public.ai_messages(conversation_id, role, content, metadata) values($1,'assistant',$2,$3)", [
+    const wait = hit(`c:${req.user.id}`, 3600 * 1000, limits.confirmsPerHour);
+    if (wait) return { error: new HttpError(429, 'Please wait before submitting another complaint.') };
+
+    let out;
+    try {
+      // The row lock serializes Confirm against both another Confirm and Cancel.
+      // createTicket has its own idempotency key as a second layer of protection.
+      out = await redressal.createTicket(req.user.id, { ...action.payload, confirm: true, idempotencyKey: `assistant-${action.id}` });
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 400) {
+        await client.query("update public.ai_pending_actions set status='failed', result=$2, decided_at=now() where id=$1", [action.id, { error: error.message }]);
+        return { error };
+      }
+      throw error;
+    }
+    const result = { reference: out.t.reference, complaintStatus: out.t.status, ticketId: out.t.id };
+    const { rows: updatedRows } = await client.query(
+      "update public.ai_pending_actions set status='confirmed', result=$2, decided_at=now() where id=$1 and status='pending' returning *",
+      [action.id, result]
+    );
+    const updated = updatedRows[0];
+    if (!updated) throw new HttpError(409, 'This draft is no longer pending.');
+    await client.query("insert into public.ai_messages(conversation_id, role, content, metadata) values($1,'assistant',$2,$3)", [
       action.conversation_id,
       `Your complaint was submitted. Reference: **${result.reference}** (status: ${result.complaintStatus}). The Savant team will reply within 24 hours. You can follow it in [Help & Redressal](#/support/${result.ticketId}).`,
       { notice: 'Confirmed by you', confirmationOf: action.id }
     ]);
-    await pool.query('update public.ai_conversations set updated_at=now() where id=$1', [action.conversation_id]);
-  }
-  res.json({ action: presentAction(updated) });
+    await client.query('update public.ai_conversations set updated_at=now() where id=$1', [action.conversation_id]);
+    return { action: updated, duplicate: false };
+  });
+  if (outcome.error) throw outcome.error;
+  res.json({ action: presentAction(outcome.action), ...(outcome.duplicate ? { duplicate: true } : {}) });
 }));
 
 router.post('/assistant/actions/:id/cancel', asyncRoute(async (req, res) => {
-  const action = await ownAction(req.params.id, req.user.id);
-  if (action.status !== 'pending') return res.json({ action: presentAction(action) });
-  const { rows } = await pool.query("update public.ai_pending_actions set status='cancelled', decided_at=now() where id=$1 and status='pending' returning *", [action.id]);
-  res.json({ action: presentAction(rows[0] || action) });
+  assertId(req.params.id, 'Draft');
+  const action = await withTransaction(async client => {
+    const { rows } = await client.query(
+      'select * from public.ai_pending_actions where id=$1 and user_id=$2 for update',
+      [req.params.id, req.user.id]
+    );
+    const current = rows[0];
+    if (!current) throw new HttpError(404, 'Draft not found.');
+    if (current.status !== 'pending') return current;
+    const { rows: updated } = await client.query(
+      "update public.ai_pending_actions set status='cancelled', decided_at=now() where id=$1 and status='pending' returning *",
+      [current.id]
+    );
+    return updated[0] || current;
+  });
+  res.json({ action: presentAction(action) });
 }));
 
 router.limits = limits;
