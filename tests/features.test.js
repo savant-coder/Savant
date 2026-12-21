@@ -266,15 +266,19 @@ if (!process.env.TEST_DATABASE_URL) {
     const admin = client();
     const student = client();
     await signUp(admin, adminEmail, 'Admin User');
-    await signUp(student, `student-${id}@example.test`, 'Sam Student');
+    const studentUser = await signUp(student, `student-${id}@example.test`, 'Sam Student');
+    const other = client();
+    await signUp(other, `viewer-${id}@example.test`, 'Vik Viewer');
     assert.equal((await student('GET', '/api/admin/queue')).status, 403);
     const opp = await student('POST', '/api/opportunities', { title: 'Research assistant', organization: 'Lab', type: 'Research', location: 'Campus', stipend: 8000, deadline: future(), description: 'Assist with data collection and analysis.' });
     const queue = await admin('GET', '/api/admin/queue');
     assert.ok(queue.data.items.some(x => x.id === opp.data.item.id));
+    const pendingChat = await other('POST', '/api/threads', { userId: studentUser.id, kind: 'opportunities', listingId: opp.data.item.id });
+    assert.equal(pendingChat.status, 404, 'strangers cannot open chats about unapproved moderated listings');
     assert.equal((await admin('PATCH', `/api/admin/opportunities/${opp.data.item.id}`, { status: 'Approved' })).status, 200);
-    const other = client();
-    await signUp(other, `viewer-${id}@example.test`, 'Vik Viewer');
     assert.ok((await other('GET', '/api/opportunities')).data.items.some(x => x.id === opp.data.item.id), 'approved is public');
+    const approvedChat = await other('POST', '/api/threads', { userId: studentUser.id, kind: 'opportunities', listingId: opp.data.item.id });
+    assert.equal(approvedChat.status, 201, 'approved listing chats remain available');
 
     // Profile + budget + password change
     const prof = await student('PUT', '/api/profile', { name: 'Sam Student', college: 'IIT', course: 'B.Tech', city: 'Delhi', bio: 'Loves building things.', skills: 'JS, SQL' });
