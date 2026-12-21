@@ -428,4 +428,4 @@ router.delete('/blocks/:userId', asyncRoute(async (req, res) => {
   res.json({ ok: true, blocked: false });
 }));
 
-module.exports = { router, ensureThread, isBlocked, activityStats };
+module.exports = { router, ensureThread, isBlocked, activityStats, validFriendUserId };
