@@ -18,6 +18,7 @@ const mailer = require('../mailer');
 const { HttpError, asyncRoute, assertValid, rateLimit, requireCaptcha, publicUser, loadUser, USER_COLUMNS } = require('../middleware');
 
 const router = express.Router();
+const { normaliseEmail } = require('../../shared/email');
 const BCRYPT_ROUNDS = 12;
 // Compared against when an email is unknown, so failed logins take the same time either way.
 const DUMMY_HASH = bcrypt.hashSync('timing-equaliser', BCRYPT_ROUNDS);
@@ -26,7 +27,7 @@ const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30 });
 const codeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 15, message: 'Too many code requests. Please wait 15 minutes.' });
 
 /* --------------------------------- helpers --------------------------------- */
-const normaliseEmail = email => String(email || '').trim().toLowerCase();
+
 const hashCode = code => crypto.createHash('sha256').update(`${config.sessionSecret}:${code}`).digest('hex');
 const newCode = () => String(crypto.randomInt(0, 10 ** config.codes.length)).padStart(config.codes.length, '0');
 
