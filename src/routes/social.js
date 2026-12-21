@@ -42,7 +42,7 @@ router.get('/files/:id', asyncRoute(async (req, res) => {
     for (const [kind, def] of Object.entries(resources)) {
       if (!def.requestTable) continue;
       const { rowCount } = await pool.query(
-        `select 1 from public.${def.requestTable} r join public.${def.table} t on t.id=r.target_id where r.resume_id=$1 and t.owner_id=$2 limit 1`,
+        `select 1 from public.${def.requestTable} r join public.${def.table} t on t.id=r.target_id where r.resume_id=$1 and t.owner_id=$2 and r.status in ('Pending','Accepted') limit 1`,
         [file.id, req.user.id]
       );
       if (rowCount) { allowed = true; break; }
