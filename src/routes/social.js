@@ -253,9 +253,10 @@ router.get('/users/:id', asyncRoute(async (req, res) => {
   }
   listings.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   const { rowCount: blocked } = await pool.query('select 1 from public.blocks where blocker_id=$1 and blocked_id=$2', [req.user.id, u.id]);
+  const cannotMessage = await isBlocked(req.user.id, u.id);
   const friend = isSelf ? 'self' : await friendStatus(req.user.id, u.id);
   const { rows: fc } = await pool.query("select count(*)::int as n from public.friendships where status='accepted' and (requester_id=$1 or addressee_id=$1)", [u.id]);
-  res.json({ user: { ...profile, allowDms: undefined }, isSelf, blocked: Boolean(blocked), friend, friendCount: fc[0].n, canMessage: !isSelf && !blocked && (u.allowDms || friend === 'friends'), stats, badges: badgesFor(u, stats), entries: entries.map(entryOut), reviews, listings: listings.slice(0, 12) });
+  res.json({ user: { ...profile, allowDms: undefined }, isSelf, blocked: Boolean(blocked), friend, friendCount: fc[0].n, canMessage: !isSelf && !cannotMessage && (u.allowDms || friend === 'friends'), stats, badges: badgesFor(u, stats), entries: entries.map(entryOut), reviews, listings: listings.slice(0, 12) });
 }));
 
 router.get('/profile/badges', asyncRoute(async (req, res) => {
