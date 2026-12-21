@@ -95,6 +95,10 @@ router.post('/requests', requestLimiter, asyncRoute(async (req, res) => {
   const listing = rows[0];
   if (!listing) throw new HttpError(404, 'This listing no longer exists.');
   if (listing.owner_id === req.user.id) throw new HttpError(400, 'You cannot send a request to your own listing.');
+  // Moderated listings must be approved before applicants can interact with them.
+  // The listing read endpoint enforces this visibility rule, so the request endpoint
+  // must enforce it too rather than allowing guessed IDs to bypass moderation.
+  if (def.moderated && listing.status !== 'Approved') throw new HttpError(404, 'This listing is not available.');
   if (['Completed', 'Sold', 'Archived', 'Closed', 'In progress'].includes(listing.status)) throw new HttpError(409, 'This listing is no longer taking requests.');
   if (listing.deadline && String(listing.deadline) < new Date().toISOString().slice(0, 10)) throw new HttpError(409, 'The deadline for this has passed.');
   if (await isBlocked(req.user.id, listing.owner_id)) throw new HttpError(403, 'You cannot contact this person.');

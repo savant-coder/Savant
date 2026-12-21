@@ -269,12 +269,22 @@ if (!process.env.TEST_DATABASE_URL) {
     await signUp(student, `student-${id}@example.test`, 'Sam Student');
     assert.equal((await student('GET', '/api/admin/queue')).status, 403);
     const opp = await student('POST', '/api/opportunities', { title: 'Research assistant', organization: 'Lab', type: 'Research', location: 'Campus', stipend: 8000, deadline: future(), description: 'Assist with data collection and analysis.' });
+    const other = client();
+    await signUp(other, `viewer-${id}@example.test`, 'Vik Viewer');
+    const hiddenApplication = await other('POST', '/api/requests', {
+      kind: 'opportunities', targetId: opp.data.item.id,
+      message: 'I would like to apply for this research role.', detail: 'Available immediately'
+    });
+    assert.equal(hiddenApplication.status, 404, 'unapproved opportunities cannot receive applications by guessing their IDs');
     const queue = await admin('GET', '/api/admin/queue');
     assert.ok(queue.data.items.some(x => x.id === opp.data.item.id));
     assert.equal((await admin('PATCH', `/api/admin/opportunities/${opp.data.item.id}`, { status: 'Approved' })).status, 200);
-    const other = client();
-    await signUp(other, `viewer-${id}@example.test`, 'Vik Viewer');
     assert.ok((await other('GET', '/api/opportunities')).data.items.some(x => x.id === opp.data.item.id), 'approved is public');
+    const approvedApplication = await other('POST', '/api/requests', {
+      kind: 'opportunities', targetId: opp.data.item.id,
+      message: 'I would like to apply for this research role.', detail: 'Available immediately'
+    });
+    assert.equal(approvedApplication.status, 201, 'approved opportunities accept applications');
 
     // Profile + budget + password change
     const prof = await student('PUT', '/api/profile', { name: 'Sam Student', college: 'IIT', course: 'B.Tech', city: 'Delhi', bio: 'Loves building things.', skills: 'JS, SQL' });
