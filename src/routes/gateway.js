@@ -162,25 +162,38 @@ router.get('/payments/gateway/config', (req, res) => {
 
 router.post('/payments/:id/checkout', checkoutLimiter, asyncRoute(async (req, res) => {
   if (!rzp.enabled()) throw new HttpError(503, 'Online payments are not set up yet.');
-  const a = await arrangementFor(req.params.id, req.user.id);
-  if (a.payer_id !== req.user.id) throw new HttpError(403, 'Only the payer can pay for this.');
-  if (a.status !== 'Awaiting Payment') throw new HttpError(409, 'This arrangement is not waiting for payment.');
-  const { rows: paid } = await pool.query("select 1 from public.gateway_payments where arrangement_id=$1 and status in ('held','released','release_pending','paid_out')", [a.id]);
-  if (paid.length) throw new HttpError(409, 'This has already been paid.');
-  const amount = await amountFor(a);
-  // Reuse a recent unpaid order so retries never create duplicate orders.
-  const { rows: open } = await pool.query(
-    `select * from public.gateway_payments where arrangement_id=$1 and payer_id=$2 and status='created' and amount_paise=$3
-     and created_at > now() - interval '${ORDER_REUSE_MINUTES} minutes' order by created_at desc limit 1`, [a.id, req.user.id, amount]);
-  let g = open[0];
-  if (!g) {
-    const order = await rzp.createOrder({ amount, receipt: `sv_${a.id.slice(0, 8)}_${Date.now().toString(36)}`, notes: { savant_arrangement: a.id, kind: a.kind } });
-    if (!order || !order.id || Number(order.amount) !== amount) throw new HttpError(502, 'The payment gateway returned an unexpected order.');
-    const { rows } = await pool.query(
-      'insert into public.gateway_payments(arrangement_id,payer_id,payee_id,amount_paise,payout_paise,razorpay_order_id) values($1,$2,$3,$4,$5,$6) returning *',
-      [a.id, a.payer_id, a.payee_id, amount, payoutFor(amount), order.id]);
-    g = rows[0];
-  }
+  // Serialize checkout creation per arrangement. Without this lock, two
+  // simultaneous requests can both see no open order and create two payable
+  // Razorpay orders for the same accepted request.
+  const checkout = await withTransaction(async client => {
+    assertId(req.params.id);
+    const { rows: arrangements } = await client.query(
+      'select * from public.payment_arrangements where id=$1 and (payer_id=$2 or payee_id=$2) for update',
+      [req.params.id, req.user.id]
+    );
+    const a = arrangements[0];
+    if (!a) throw new HttpError(404, 'Payment arrangement not found.');
+    if (a.payer_id !== req.user.id) throw new HttpError(403, 'Only the payer can pay for this.');
+    if (a.status !== 'Awaiting Payment') throw new HttpError(409, 'This arrangement is not waiting for payment.');
+    const { rows: paid } = await client.query("select 1 from public.gateway_payments where arrangement_id=$1 and status in ('held','released','release_pending','paid_out')", [a.id]);
+    if (paid.length) throw new HttpError(409, 'This has already been paid.');
+    const amount = await amountFor(a, client);
+    // Reuse a recent unpaid order so retries never create duplicate orders.
+    const { rows: open } = await client.query(
+      `select * from public.gateway_payments where arrangement_id=$1 and payer_id=$2 and status='created' and amount_paise=$3
+       and created_at > now() - interval '${ORDER_REUSE_MINUTES} minutes' order by created_at desc limit 1`, [a.id, req.user.id, amount]);
+    let g = open[0];
+    if (!g) {
+      const order = await rzp.createOrder({ amount, receipt: `sv_${a.id.slice(0, 8)}_${Date.now().toString(36)}`, notes: { savant_arrangement: a.id, kind: a.kind } });
+      if (!order || !order.id || Number(order.amount) !== amount) throw new HttpError(502, 'The payment gateway returned an unexpected order.');
+      const { rows } = await client.query(
+        'insert into public.gateway_payments(arrangement_id,payer_id,payee_id,amount_paise,payout_paise,razorpay_order_id) values($1,$2,$3,$4,$5,$6) returning *',
+        [a.id, a.payer_id, a.payee_id, amount, payoutFor(amount), order.id]);
+      g = rows[0];
+    }
+    return { a, g };
+  });
+  const { a, g } = checkout;
   const { rows: names } = await pool.query('select (select name from public.users where id=$1) as payee', [a.payee_id]);
   const escrow = !(await userVerified(a.payee_id));
   res.json({

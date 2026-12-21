@@ -34,7 +34,11 @@ if (!process.env.TEST_DATABASE_URL) {
     fake.calls.push(`${init.method} ${path.replace(/[A-Za-z]+_[0-9a-f]{14}/g, ':id')}`);
     const ok = data => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
     let m;
-    if (init.method === 'POST' && path === '/orders') { const o = { id: rid('order'), amount: body.amount, currency: body.currency, status: 'created' }; fake.orders.set(o.id, o); return ok(o); }
+    if (init.method === 'POST' && path === '/orders') {
+      if (fake.orderDelayMs) await new Promise(resolve => setTimeout(resolve, fake.orderDelayMs));
+      const o = { id: rid('order'), amount: body.amount, currency: body.currency, status: 'created' };
+      fake.orders.set(o.id, o); return ok(o);
+    }
     if ((m = /^\/payments\/([^/]+)$/.exec(path)) && init.method === 'GET') return ok(fake.payments.get(m[1]));
     if ((m = /^\/payments\/([^/]+)\/capture$/.exec(path))) { const p = fake.payments.get(m[1]); p.status = 'captured'; return ok(p); }
     if ((m = /^\/payments\/([^/]+)\/transfers$/.exec(path))) { const t = { id: rid('trf'), on_hold: body.transfers[0].on_hold, account: body.transfers[0].account, amount: body.transfers[0].amount }; fake.transfers.set(t.id, t); return ok({ items: [t] }); }
@@ -151,6 +155,21 @@ if (!process.env.TEST_DATABASE_URL) {
     const { rows } = await pool.query('select completed_at from public.proposals where id=$1', [requestId]);
     assert.ok(rows[0].completed_at, 'releasing marks the task complete');
     assert.equal((await poster('POST', `/api/payments/${arrangementId}/release`)).status, 409);
+  });
+
+  test('simultaneous checkout attempts reuse one Razorpay order', async () => {
+    const { arrangementId } = await acceptedGig(poster, freelancer, '1050');
+    fake.orderDelayMs = 40;
+    const [first, second] = await Promise.all([
+      poster('POST', `/api/payments/${arrangementId}/checkout`),
+      poster('POST', `/api/payments/${arrangementId}/checkout`)
+    ]);
+    fake.orderDelayMs = 0;
+    assert.equal(first.status, 200, JSON.stringify(first.data));
+    assert.equal(second.status, 200, JSON.stringify(second.data));
+    assert.equal(first.data.checkout.orderId, second.data.checkout.orderId, 'both callers receive the same order');
+    const stored = await pool.query('select count(*)::int as n from public.gateway_payments where arrangement_id=$1 and status=\'created\'', [arrangementId]);
+    assert.equal(stored.rows[0].n, 1, 'only one active order is stored');
   });
 
   test('escrow with a Route linked account: transfer on hold, released on confirmation', async () => {
