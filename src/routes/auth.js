@@ -15,7 +15,7 @@ const { forms, validateForm, EMAIL_RE } = require('../../shared/validation');
 const config = require('../config');
 const { pool, withTransaction } = require('../db');
 const mailer = require('../mailer');
-const { HttpError, asyncRoute, assertValid, rateLimit, requireCaptcha, publicUser, loadUser, USER_COLUMNS } = require('../middleware');
+const { HttpError, asyncRoute, assertValid, rateLimit, requireCaptcha, noStore, publicUser, loadUser, USER_COLUMNS } = require('../middleware');
 
 const router = express.Router();
 const BCRYPT_ROUNDS = 12;
@@ -104,7 +104,7 @@ async function recordLogin(userId, req, success) {
 }
 
 /* ---------------------------------- routes --------------------------------- */
-router.get('/me', asyncRoute(async (req, res) => {
+router.get('/me', noStore, asyncRoute(async (req, res) => {
   const user = req.session.userId ? await loadUser(req.session.userId) : null;
   if (user && user.suspended_at) { req.session.destroy(() => {}); return res.json({ user: null }); }
   if (user && user.role !== 'admin' && config.adminEmails.includes(String(user.email).toLowerCase())) {
