@@ -313,6 +313,17 @@ if (!process.env.TEST_DATABASE_URL) {
     assert.equal(stolen.status, 400, "cannot attach another user's upload");
     assert.equal((await other('DELETE', `/api/media/${ids[0]}`)).status, 404, "cannot delete another user's photo");
 
+    // Two simultaneous listings cannot claim the same uploaded image.
+    const concurrent = await Promise.all([
+      owner('POST', '/api/products', { ...product, title: 'Concurrent photo listing A', images: [ids[5]] }),
+      owner('POST', '/api/products', { ...product, title: 'Concurrent photo listing B', images: [ids[5]] })
+    ]);
+    assert.deepEqual(concurrent.map(r => r.status).sort(), [201, 400],
+      'a photo can be attached to only one listing, even under concurrent requests');
+    const winner = concurrent.find(r => r.status === 201);
+    assert.equal(winner.data.item.images[0], `/api/media/${ids[5]}`);
+    await owner('DELETE', `/api/products/${winner.data.item.id}`);
+
     // Reorder + remove on edit: keep the third and first photo, in that order.
     const edited = await owner('PUT', `/api/products/${made.data.item.id}`, { ...product, images: [ids[2], ids[0]] });
     assert.deepEqual(edited.data.item.images, [`/api/media/${ids[2]}`, `/api/media/${ids[0]}`]);
