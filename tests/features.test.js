@@ -395,6 +395,16 @@ if (!process.env.TEST_DATABASE_URL) {
     assert.equal((await applicant('POST', '/api/reviews', { source: 'proposals', requestId: sent.data.item.id, rating: 5 })).status, 409, 'review only after completion');
     assert.equal((await applicant('PATCH', `/api/requests/proposals/${sent.data.item.id}`, { status: 'Completed' })).status, 200);
     assert.equal((await poster('GET', `/api/gigs/${gig.data.item.id}`)).data.item.status, 'Completed');
+
+    const completionGig = await poster('POST', '/api/gigs', { title: 'Format a report', category: 'Writing', budget: 500, location: 'Remote', description: 'Format a short report.' });
+    const completionRequest = await stranger('POST', '/api/requests', { kind: 'gigs', targetId: completionGig.data.item.id, message: 'I can format it.', detail: '500' });
+    assert.equal((await poster('PATCH', `/api/requests/proposals/${completionRequest.data.item.id}`, { status: 'Accepted' })).status, 200);
+    const completions = await Promise.all([
+      poster('PATCH', `/api/requests/proposals/${completionRequest.data.item.id}`, { status: 'Completed' }),
+      stranger('PATCH', `/api/requests/proposals/${completionRequest.data.item.id}`, { status: 'Completed' })
+    ]);
+    assert.deepEqual(completions.map(x => x.status).sort(), [200, 409], 'completion is applied once even when both participants submit it');
+    assert.equal((await poster('GET', `/api/gigs/${completionGig.data.item.id}`)).data.item.status, 'Completed');
     assert.equal((await poster('POST', '/api/reviews', { source: 'proposals', requestId: sent.data.item.id, rating: 5, comment: 'Fast and careful.' })).status, 201);
     assert.equal((await applicant('POST', '/api/reviews', { source: 'proposals', requestId: sent.data.item.id, rating: 4, comment: 'Clear brief.' })).status, 201);
     assert.equal((await poster('POST', '/api/reviews', { source: 'proposals', requestId: sent.data.item.id, rating: 1 })).status, 409, 'one review each');
