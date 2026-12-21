@@ -349,8 +349,13 @@ router.post('/threads', asyncRoute(async (req, res) => {
   if (listingId) {
     const def = resources[kind];
     if (!def || def.private) throw new HttpError(400, 'Unknown listing.');
-    const { rows } = await pool.query(`select owner_id from public.${def.table} where id=$1`, [listingId]);
+    const { rows } = await pool.query(`select owner_id,status from public.${def.table} where id=$1`, [listingId]);
     if (!rows[0]) throw new HttpError(404, 'This listing no longer exists.');
+    // Do not let strangers open a conversation around a moderated listing
+    // until it is public. The owner can still contact someone about their draft.
+    if (def.moderated && rows[0].owner_id !== req.user.id && rows[0].status !== 'Approved') {
+      throw new HttpError(404, 'This listing no longer exists.');
+    }
     if (rows[0].owner_id !== userId && rows[0].owner_id !== req.user.id) throw new HttpError(400, 'Listing chats are with the person who posted it.');
     context = { kind, listingId };
   } else if (!(await canStartGeneralChat(req.user.id, userId))) {
