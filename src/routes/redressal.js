@@ -55,9 +55,11 @@ function validateTicket(body) {
   return { category, subject, description, urgency };
 }
 
-async function ownTicket(id, user, client = pool) {
+async function ownTicket(id, user, client = pool, forUpdate = false) {
   if (!UUID_RE.test(String(id))) throw new HttpError(404, 'Ticket not found.');
-  const { rows } = await client.query('select * from public.complaints where id=$1', [id]);
+  const { rows } = await client.query(
+    `select * from public.complaints where id=$1${forUpdate ? ' for update' : ''}`, [id]
+  );
   const t = rows[0];
   if (!t || (t.user_id !== user.id && user.role !== 'admin')) throw new HttpError(404, 'Ticket not found.');
   return t;
@@ -155,7 +157,7 @@ router.post('/support/tickets/:id/messages', replyLimiter, asyncRoute(async (req
   if (text.length > 2000) throw new HttpError(400, 'Keep messages under 2000 characters.', { fields: { body: 'Keep it under 2000 characters.' } });
   const staff = req.user.role === 'admin';
   await withTransaction(async c => {
-    const t = await ownTicket(req.params.id, req.user, c);
+    const t = await ownTicket(req.params.id, req.user, c, true);
     const asStaff = staff && t.user_id !== req.user.id;
     if (!asStaff && ['Resolved', 'Rejected'].includes(t.status)) throw new HttpError(409, 'This ticket is closed. Escalate it if you are not satisfied with the outcome.');
     await c.query('insert into public.complaint_messages(complaint_id,author_id,is_staff,body) values($1,$2,$3,$4)', [t.id, req.user.id, asStaff, text]);
