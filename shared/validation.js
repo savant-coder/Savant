@@ -211,6 +211,14 @@
    * Validate one field value. Returns an error message, or '' when valid.
    * `all` holds the whole form so rules such as "matches" can compare fields.
    */
+  /** Return true only when an ISO date is a real calendar date (not just parseable). */
+  function isValidISODate(value) {
+    if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }
+
   function validateField(field, raw, all = {}, mode = 'create') {
     const value = typeof raw === 'string' ? raw.trim() : raw;
     const empty = value === undefined || value === null || value === '';
@@ -280,5 +288,5 @@
     return { ok: Object.keys(errors).length === 0, errors, values };
   }
 
-  return { resources, forms, validateField, validateForm, passwordStrength, passwordChecks, EMAIL_RE, todayISO };
+  return { resources, forms, validateField, validateForm, passwordStrength, passwordChecks, EMAIL_RE, todayISO, isValidISODate };
 });
